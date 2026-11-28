@@ -7,12 +7,14 @@
 #include <cfloat>
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <reshade_ultra_ui.h>
@@ -63,6 +65,7 @@ namespace reshade::ultra
 		std::vector<size_t>								sectionTechnique;
 		std::map<std::string, bool, std::less<>>		opened;		// collapsed until it is opened
 		std::vector<std::pair<size_t, std::pair<size_t, uint32_t>>>	buttons;	// effect, uniform, component: set to 0 again at the next frame
+		std::function<void ()>							afterPage;	// a press that loads effects again: run once the page's rows are drawn, which read them
 		std::string										id = "Shaders";
 		ReShadeUiPage									page {};
 	};
@@ -191,10 +194,11 @@ namespace reshade::ultra
 			}
 			ref.owner->save_effect_settings ();
 			if ( isReload )
-			{
-				(void) ref.owner->reload_effect ( ref.effect );
-				ref.built->isDirty = true;
-			}
+				ref.built->afterPage = [ &ref ]
+				{
+					(void) ref.owner->reload_effect ( ref.effect );
+					ref.built->isDirty = true;
+				};
 		}
 
 		static void switchOn ( void* c, void* )
@@ -206,9 +210,12 @@ namespace reshade::ultra
 
 		static void reload ( void* c, void* )
 		{
-			auto&	runtime = *static_cast<Ref*> ( c )->owner;
-			runtime.load_config ();
-			runtime.reload_effects ();
+			const auto&	ref = *static_cast<Ref*> ( c );
+			ref.built->afterPage = [ owner = ref.owner ]
+			{
+				owner->load_config ();
+				owner->reload_effects ();
+			};
 		}
 
 		static uint32_t effectsOff ( void* c, void* )		{ return static_cast<Ref*> ( c )->owner->_effects_enabled ? 0 : 1; }
@@ -285,18 +292,21 @@ namespace reshade::ultra
 				own.emplace_back ( ref.name, ref.pending );
 
 			ref.owner->save_effect_settings ();
-			const auto	reloadSucceeded = ref.owner->_last_reload_successful.load ();
-			if ( ! ref.owner->reload_effect ( ref.effect ) && ! ref.pending.empty () )
+			ref.built->afterPage = [ &ref ]
 			{
-				std::erase_if ( own, [ &ref ] ( const auto& d ) { return d.first == ref.name; } );
-				if ( ref.owner->reload_effect ( ref.effect ) )
+				const auto	reloadSucceeded = ref.owner->_last_reload_successful.load ();
+				if ( ! ref.owner->reload_effect ( ref.effect ) && ! ref.pending.empty () )
 				{
-					ref.owner->_last_reload_successful = reloadSucceeded;
-					ref.owner->_wants_effect_settings_save = true;
-					::ultra::ui::window::notice ( "The shader failed to compile after this change, so the value went back to the default.", 0, 5.0 );
+					std::erase_if ( ref.owner->_preset_preprocessor_definitions[ ref.file ], [ &ref ] ( const auto& d ) { return d.first == ref.name; } );
+					if ( ref.owner->reload_effect ( ref.effect ) )
+					{
+						ref.owner->_last_reload_successful = reloadSucceeded;
+						ref.owner->_wants_effect_settings_save = true;
+						::ultra::ui::window::notice ( "The shader failed to compile after this change, so the value went back to the default.", 0, 5.0 );
+					}
 				}
-			}
-			ref.built->isDirty = true;
+				ref.built->isDirty = true;
+			};
 		}
 
 		// Sections
@@ -738,6 +748,9 @@ namespace reshade::ultra
 				build ( b );
 
 			::ultra::ui::drawPage ( &r, b.page, &b );
+
+			if ( const auto after = std::exchange ( b.afterPage, nullptr ) )
+				after ();
 		}
 	};
 
