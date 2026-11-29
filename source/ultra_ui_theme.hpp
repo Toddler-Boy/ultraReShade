@@ -142,6 +142,7 @@ namespace ultra::ui::theme
 		inline float	shadowSpread = 0.0f;
 		inline float	shadowOffset = 0.0f;
 		inline float	shadowAlpha = 0.0f;
+		inline float	shadowFalloff = 0.0f;		// the shadow's darkness: the way in from the spread's edge to this power (1 even, higher closer to the box)
 		inline float	disabledAlpha = 0.0f;
 		inline float	tipEdge = 0.0f;				// a tooltip's outline: its background this far towards the text colour, opaque
 		inline float	sliderHandleGrow = 0.0f;	// the handle past the fill, on each side, while hovered
@@ -161,12 +162,13 @@ namespace ultra::ui::theme
 	// The DLL's add-ons unload: the checkout's file is no longer followed
 	void unload ();
 
-	// A value under its name, as this build shipped it
+	// A value under its name, as this build shipped it; unit: what its number counts (RESHADE_UI_UNIT_*)
 	struct Tuned
 	{
 		const char*	name;
 		float*		value;
 		float		shipped;
+		uint32_t	unit;
 	};
 
 	struct TunedColor

@@ -309,8 +309,15 @@ namespace ultra::ui
 			const auto	names = std::span<const char* const> ( item.choices, item.choiceCount );
 			const auto	def = indexOf ( item, item.value.def );
 
+			// The option to mark is one of the row's own, or none
+			auto	marked = -1;
+			if ( auto value = 0.0f; item.choiceMarked != nullptr && item.choiceMarked ( item.context, frame, &value ) != 0 )
+				for ( uint32_t i = 0; i < item.choiceCount; ++i )
+					if ( valueOf ( item, int ( i ) ) == value )
+						marked = int ( i );
+
 			ImGui::SetCursorScreenPos ( ImVec2 ( row.x + c.control, row.y ) );
-			const auto	edit = asChoiceRow ( item ) ? choice ( "choice", index, names, def, c.controlWidth ) : dropdown ( "dropdown", index, names, def, c.controlWidth );
+			const auto	edit = asChoiceRow ( item ) ? choice ( "choice", index, names, def, c.controlWidth, marked ) : dropdown ( "dropdown", index, names, def, c.controlWidth );
 			if ( edit.changed )
 				item.value.set ( item.context, frame, valueOf ( item, index ) );
 			finish ( edit, item.value, item.context, frame );

@@ -41,15 +41,19 @@ namespace ultra::ui::theme
 	{
 		float	measured = 1.0f;
 
-		// A value of the file: its name there, the variable, the least it may be (a text size or a duration of 0 breaks what is drawn)
+		// A value of the file: its name there, the variable, the least it may be (a text size or a duration of 0 breaks what is drawn),
+		// what its number counts
 		struct Size
 		{
-			constexpr Size ( const char* n, float* v, float l = 0.0f ) : name ( n ), value ( v ), least ( l )	{}
+			constexpr Size ( const char* n, float* v, float l = 0.0f, uint32_t u = RESHADE_UI_UNIT_PIXELS ) : name ( n ), value ( v ), least ( l ), unit ( u )	{}
 
 			const char*	name;
 			float*		value;
 			float		least;
+			uint32_t	unit;
 		};
+
+		constexpr uint32_t	seconds = RESHADE_UI_UNIT_SECONDS, share = RESHADE_UI_UNIT_SHARE, degrees = RESHADE_UI_UNIT_DEGREES, number = RESHADE_UI_UNIT_NUMBER;
 
 		struct Color
 		{
@@ -82,16 +86,17 @@ namespace ultra::ui::theme
 			{ "switchWidth", &parts::switchWidth }, { "scrollbarWidth", &parts::scrollbarWidth }, { "scrollThumbMin", &parts::scrollThumbMin },
 			{ "bipolarMinFill", &parts::bipolarMinFill }, { "barShadowHeight", &parts::barShadowHeight },
 			{ "dragThreshold", &parts::dragThreshold },
-			{ "transition", &motion::transition, 0.001f }, { "tipDelay", &motion::tipDelay }, { "doneSeconds", &motion::doneSeconds },
-			{ "shadowSpread", &effects::shadowSpread }, { "shadowOffset", &effects::shadowOffset }, { "shadowAlpha", &effects::shadowAlpha },
-			{ "disabledAlpha", &effects::disabledAlpha }, { "tipEdge", &effects::tipEdge }, { "sliderHandleGrow", &effects::sliderHandleGrow },
-			{ "sweepAngle", &logo::sweepAngle }, { "sweepWidth", &logo::sweepWidth }, { "sweepSeconds", &logo::sweepSeconds }, { "sweepPeriod", &logo::sweepPeriod },
-			{ "surface", &shades::surface }, { "raised", &shades::raised }, { "edge", &shades::edge }, { "hover", &shades::hover }, { "strong", &shades::strong },
-			{ "muted", &shades::muted }, { "body", &shades::body } };
+			{ "transition", &motion::transition, 0.001f, seconds }, { "tipDelay", &motion::tipDelay, 0.0f, seconds }, { "doneSeconds", &motion::doneSeconds, 0.0f, seconds },
+			{ "shadowSpread", &effects::shadowSpread }, { "shadowOffset", &effects::shadowOffset }, { "shadowAlpha", &effects::shadowAlpha, 0.0f, share },
+			{ "shadowFalloff", &effects::shadowFalloff, 0.1f, number }, { "disabledAlpha", &effects::disabledAlpha, 0.0f, share }, { "tipEdge", &effects::tipEdge, 0.0f, share }, { "sliderHandleGrow", &effects::sliderHandleGrow },
+			{ "sweepAngle", &logo::sweepAngle, 0.0f, degrees }, { "sweepWidth", &logo::sweepWidth }, { "sweepSeconds", &logo::sweepSeconds, 0.0f, seconds },
+			{ "sweepPeriod", &logo::sweepPeriod, 0.0f, seconds },
+			{ "surface", &shades::surface, 0.0f, share }, { "raised", &shades::raised, 0.0f, share }, { "edge", &shades::edge, 0.0f, share }, { "hover", &shades::hover, 0.0f, share },
+			{ "strong", &shades::strong, 0.0f, share }, { "muted", &shades::muted, 0.0f, share }, { "body", &shades::body, 0.0f, share } };
 
 		constexpr Section	sectionTable[] {
 			{ "spacing", 5, mostSize }, { "radius", 2, mostSize }, { "lines", 1, mostSize }, { "heights", 3, mostSize }, { "text", 4, mostSize }, { "icons", 1, mostSize },
-			{ "parts", 15, mostSize }, { "motion", 3, mostSize }, { "effects", 6, mostSize }, { "logo", 4, mostSize }, { "shades", 7, mostShade } };
+			{ "parts", 15, mostSize }, { "motion", 3, mostSize }, { "effects", 7, mostSize }, { "logo", 4, mostSize }, { "shades", 7, mostShade } };
 
 		constexpr Color	colorTable[] {
 			{ "background", &colors::background }, { "text", &colors::text }, { "accent", &colors::accent },
@@ -354,7 +359,7 @@ namespace ultra::ui::theme
 			for ( size_t i = 0; i < section.count; ++i, ++index )
 			{
 				tunedNames[ index ] = std::string ( section.name ) + " " + numberTable[ index ].name;
-				tunedSizes[ index ] = { tunedNames[ index ].c_str (), numberTable[ index ].value, shipped.numbers[ index ] };
+				tunedSizes[ index ] = { tunedNames[ index ].c_str (), numberTable[ index ].value, shipped.numbers[ index ], numberTable[ index ].unit };
 			}
 		for ( size_t i = 0; i < colorCount; ++i )
 			tunedColorTable[ i ] = { colorTable[ i ].name, colorTable[ i ].value, shipped.colors[ i ] };

@@ -15,7 +15,7 @@
 
 namespace ultra::ui
 {
-	Edit choice ( const char* id, int& index, std::span<const char* const> names, int def, float width )
+	Edit choice ( const char* id, int& index, std::span<const char* const> names, int def, float width, int marked )
 	{
 		const auto	count = int ( names.size () );
 		const auto	rowH = theme::px ( theme::heights::large );
@@ -48,12 +48,17 @@ namespace ultra::ui
 		dl->AddRectFilled ( pos, max, draw::color ( theme::shade ( theme::shades::surface ) ), rowH * 0.5f );
 
 		// Under the selection's pill, which covers it once it has glided there
-		if ( ImGui::IsItemHovered () && count > 0 )
+		const auto	pill = [ & ] ( int i, float shade )
 		{
-			const auto	hovered = std::clamp ( int ( std::floor ( ( ImGui::GetMousePos ().x - pos.x ) / cell ) ), 0, count - 1 );
-			dl->AddRectFilled ( ImVec2 ( pos.x + float ( hovered ) * cell + pad, pos.y + pad ), ImVec2 ( pos.x + float ( hovered + 1 ) * cell - pad, max.y - pad ),
-								draw::color ( theme::shade ( theme::shades::hover ) ), ( rowH - pad * 2.0f ) * 0.5f );
-		}
+			dl->AddRectFilled ( ImVec2 ( pos.x + float ( i ) * cell + pad, pos.y + pad ), ImVec2 ( pos.x + float ( i + 1 ) * cell - pad, max.y - pad ),
+								draw::color ( theme::shade ( shade ) ), ( rowH - pad * 2.0f ) * 0.5f );
+		};
+		if ( ImGui::IsItemHovered () && count > 0 )
+			pill ( std::clamp ( int ( std::floor ( ( ImGui::GetMousePos ().x - pos.x ) / cell ) ), 0, count - 1 ), theme::shades::hover );
+
+		// The option the selected one stands for, brighter than the hover
+		if ( marked >= 0 && marked < count && marked != index )
+			pill ( marked, theme::shades::strong );
 
 		const auto	edges = anim::swing ( itemId, float ( index ) );
 		dl->AddRectFilled ( ImVec2 ( pos.x + edges.lo * cell + pad, pos.y + pad ), ImVec2 ( pos.x + ( edges.hi + 1.0f ) * cell - pad, max.y - pad ),

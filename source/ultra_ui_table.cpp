@@ -12,6 +12,7 @@
 #include <reshade.hpp>
 #include <reshade_ultra.hpp>
 
+#include "reshade_ultra_ui_theme.h"
 #include "ultra_ui_colourspace.hpp"
 #include "ultra_ui_convert.hpp"
 #include "ultra_ui_font.hpp"
@@ -100,6 +101,7 @@ namespace
 	float tunedSizeValue ( uint32_t i )								{ return i < theme::tuned ().size () ? *theme::tuned ()[ i ].value : 0.0f; }
 	float tunedSizeShipped ( uint32_t i )							{ return i < theme::tuned ().size () ? theme::tuned ()[ i ].shipped : 0.0f; }
 	void setTunedSize ( uint32_t i, float value )					{ if ( i < theme::tuned ().size () ) *theme::tuned ()[ i ].value = value; }
+	uint32_t tunedSizeUnit ( uint32_t i )							{ return i < theme::tuned ().size () ? theme::tuned ()[ i ].unit : uint32_t ( RESHADE_UI_UNIT_PIXELS ); }
 	uint32_t tunedColorCount ()										{ return uint32_t ( theme::tunedColors ().size () ); }
 	const char* tunedColorName ( uint32_t i )						{ return i < theme::tunedColors ().size () ? theme::tunedColors ()[ i ].name : ""; }
 	uint32_t tunedColorValue ( uint32_t i )							{ return i < theme::tunedColors ().size () ? *theme::tunedColors ()[ i ].value : 0; }
@@ -343,7 +345,8 @@ namespace
 		&colourSpaceOverride, &setColourSpaceOverride, &isColourSpaceShown,
 		&labelAt, &labelWidthOf, &toggleOf, &headingOf, &collapseArrowOf, &subheadingAt, &sliderOf, &valueEditOf, &colorPickerOf, &textFieldOf,
 		&resetButtonOf, &choiceOf, &dropdownOf, &buttonOf, &buttonWidthOf, &flashOf, &tooltipOf, &headerOf, &headerTitleHeightOf, &pageDrawOf, &isMouseOverOf, &isTypingOf, &specLayoutOf, &statusTextOf,
-		&subsectionOf
+		&subsectionOf,
+		&tunedSizeUnit
 	};
 
 	void onPresent ( reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*, const reshade::api::rect*, uint32_t, const reshade::api::rect* )

@@ -110,7 +110,7 @@ namespace ultra::ui
 	[[ nodiscard ]] bool resetButton ( const char* id );
 
 	// UI_Choice.cpp: mutually exclusive choices in one pill, the selection gliding to the one picked
-	[[ nodiscard ]] Edit choice ( const char* id, int& index, std::span<const char* const> names, int def, float width );
+	[[ nodiscard ]] Edit choice ( const char* id, int& index, std::span<const char* const> names, int def, float width, int marked = -1 );
 
 	// UI_Dropdown.cpp: a box showing the current entry, a list under it while open; Alt+click picks def
 	[[ nodiscard ]] Edit dropdown ( const char* id, int& index, std::span<const char* const> names, int def, float width );

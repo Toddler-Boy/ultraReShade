@@ -38,19 +38,43 @@ namespace ultra::ui::draw
 
 	void shadow ( ImDrawList* drawList, ImVec2 min, ImVec2 max, float rounding, float alpha )
 	{
-		// Rings from wide and faint to tight, stacking to a soft falloff; ReShade's ImGui has no shadow primitive
-		constexpr int	rings = 6;
-		const auto		spread = theme::px ( theme::effects::shadowSpread );
-		const auto		offset = theme::px ( theme::effects::shadowOffset );
+		// One mesh: the box's outline grown step by step to the spread, the colour between two outlines left to the GPU, so the falloff
+		// (the way in from the spread's edge to the power of shadowFalloff) has no steps. ReShade's ImGui has no shadow primitive
+		constexpr unsigned	outlines = 17, perCorner = 12, points = 4 * ( perCorner + 1 );
+		const auto			spread = theme::px ( theme::effects::shadowSpread );
+		const auto			strength = alpha * theme::effects::shadowAlpha;
+		const auto			uv = ImGui::GetFontTexUvWhitePixel ();
+
+		min.y += theme::px ( theme::effects::shadowOffset );
+		max.y += theme::px ( theme::effects::shadowOffset );
+		const ImVec2		centres[ 4 ] { { max.x - rounding, max.y - rounding }, { min.x + rounding, max.y - rounding },
+										   { min.x + rounding, min.y + rounding }, { max.x - rounding, min.y + rounding } };
 
 		drawList->PushClipRectFullScreen ();
-		for ( int i = rings; i >= 1; --i )
+		drawList->AddRectFilled ( min, max, color ( IM_COL32_BLACK, strength ), rounding );
+
+		drawList->PrimReserve ( int ( ( outlines - 1 ) * points * 6 ), int ( outlines * points ) );
+		const auto	first = drawList->_VtxCurrentIdx;
+		for ( unsigned o = 0; o < outlines; ++o )
 		{
-			const auto	grow = spread * float ( i ) / float ( rings );
-			const auto	a = alpha * theme::effects::shadowAlpha / float ( rings );
-			drawList->AddRectFilled ( ImVec2 ( min.x - grow, min.y - grow + offset ), ImVec2 ( max.x + grow, max.y + grow + offset ),
-									  color ( IM_COL32_BLACK, a ), rounding + grow );
+			const auto	t = float ( o ) / float ( outlines - 1 );
+			const auto	radius = rounding + spread * t;
+			const auto	shade = color ( IM_COL32_BLACK, strength * std::pow ( 1.0f - t, theme::effects::shadowFalloff ) );
+			for ( unsigned c = 0; c < 4; ++c )
+				for ( unsigned p = 0; p <= perCorner; ++p )
+				{
+					const auto	angle = ( float ( c ) + float ( p ) / float ( perCorner ) ) * std::numbers::pi_v<float> * 0.5f;
+					drawList->PrimWriteVtx ( ImVec2 ( centres[ c ].x + std::cos ( angle ) * radius, centres[ c ].y + std::sin ( angle ) * radius ), uv, shade );
+				}
 		}
+		for ( unsigned o = 0; o + 1 < outlines; ++o )
+			for ( unsigned p = 0; p < points; ++p )
+			{
+				const auto	a = first + o * points + p;
+				const auto	b = first + o * points + ( p + 1 ) % points;
+				for ( const auto i : { a, b, b + points, a, b + points, a + points } )
+					drawList->PrimWriteIdx ( ImDrawIdx ( i ) );
+			}
 		drawList->PopClipRect ();
 	}
 

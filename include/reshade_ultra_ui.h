@@ -203,6 +203,7 @@ typedef struct ReShadeUiItem
 	uint32_t			childCount;
 	const char*			( *lockReason ) ( void* context, void* frame );			// a section's: why its switch is held
 	const char*			( *valueText ) ( void* context, void* frame, float value );	// a slider's or number's value as shown, instead of format's own text; null: format's
+	uint32_t			( *choiceMarked ) ( void* context, void* frame, float* value );	// a choice row's: 1 and the value of the option the chosen one stands for now, marked; null or 0: none
 } ReShadeUiItem;
 
 // A section: its switch (if bound) turns all its items on and off, the rest of the heading row collapses it; off, or dimmed by its reason,
@@ -326,6 +327,9 @@ typedef struct ReShadeWidgetTable
 
 	// A nested section's heading line, as one item: its switch when hasSwitch (on, look's tooltip and def as a toggle's), else the text alone
 	uint32_t	( *subsection ) ( const char* id, uint32_t* on, uint32_t hasSwitch, const char* text, const ReShadeUiToggleLook* look );
+
+	// What a tuned size's number counts (RESHADE_UI_UNIT_*), for the control that tunes it
+	uint32_t	( *tunedSizeUnit ) ( uint32_t index );
 } ReShadeWidgetTable;
 
 // What the layout is made of: the sizes of the three structs a page is made of

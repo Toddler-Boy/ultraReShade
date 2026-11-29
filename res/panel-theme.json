@@ -50,10 +50,11 @@
 		"doneSeconds": 1.2
 	},
 	"effects": {
-		"shadowSpread": 10,
-		"shadowOffset": 4,
-		"shadowAlpha": 0.55,
-		"disabledAlpha": 0.35,
+		"shadowSpread": 17.4,
+		"shadowOffset": 2,
+		"shadowAlpha": 0.2,
+		"shadowFalloff": 3,
+		"disabledAlpha": 0.5,
 		"tipEdge": 0.1,
 		"sliderHandleGrow": 1
 	},
