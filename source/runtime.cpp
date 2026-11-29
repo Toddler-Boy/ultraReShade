@@ -1026,7 +1026,7 @@ void reshade::runtime::load_effect_settings()
 		}
 	}
 
-	// The route's in their order first, then the user's in theirs, then the rest
+	// The route's in their order first, then the user's in theirs, then the rest, then the route's last ones
 	const auto rank = [this](const technique &tech) {
 		const std::string effect_name = _effects[tech.effect_index].source_file.filename().u8string();
 		const auto matches = [&tech, &effect_name](const ultra::EffectEntry &entry) { return entry.technique == tech.name && entry.file == effect_name; };
@@ -1073,6 +1073,9 @@ void reshade::runtime::load_effect_settings()
 		[this, &rank](size_t lhs_technique_index, size_t rhs_technique_index) {
 			const technique &lhs = _techniques[lhs_technique_index];
 			const technique &rhs = _techniques[rhs_technique_index];
+
+			if (lhs.is_last != rhs.is_last)
+				return rhs.is_last;
 
 			if (const size_t lhs_rank = rank(lhs), rhs_rank = rank(rhs); lhs_rank != rhs_rank || lhs_rank != std::numeric_limits<size_t>::max())
 				return lhs_rank < rhs_rank;
@@ -1731,7 +1734,8 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 			assert(permutation_index == 0);
 
 			new_technique.is_route = effect.is_route;
-			new_technique.hidden = new_technique.is_route || new_technique.annotation_as_int("hidden") != 0;
+			new_technique.is_last = new_technique.is_route && new_technique.annotation_as_int("last") != 0;
+			new_technique.hidden =new_technique.is_route || new_technique.annotation_as_int("hidden") != 0;
 			new_technique.enabled_in_screenshot = new_technique.annotation_as_int("enabled_in_screenshot", 0, true) != 0;
 
 			if (new_technique.annotation_as_int("enabled"))
@@ -3486,8 +3490,9 @@ void reshade::runtime::reorder_techniques(std::vector<size_t> &&technique_indice
 		}
 	}
 
-	// The route's effects always run first
+	// The route's effects always run first, its last ones after all others
 	std::stable_partition(technique_indices.begin(), technique_indices.end(), [this](size_t technique_index) { return _techniques[technique_index].is_route; });
+	std::stable_partition(technique_indices.begin(), technique_indices.end(), [this](size_t technique_index) { return !_techniques[technique_index].is_last; });
 
 	_technique_sorting = std::move(technique_indices);
 	_effects_generation++;
@@ -3507,16 +3512,16 @@ void reshade::runtime::load_effects()
 
 	read_effect_settings();
 
-	// Allocate space for effects which are placed in this array during the 'load_effect' call
-	const size_t offset = _effects.size();
-	_effects.resize(offset + effect_files.size());
-	_reload_remaining_effects = effect_files.size();
-
 	const std::vector<std::filesystem::path> effect_files = ultra::listedEffects(found_files, _effect_settings.namedFiles());
 	log::message(log::level::info, "%zu of the %zu effect files in the search folders are listed.", effect_files.size(), found_files.size());
 
 	if (effect_files.empty())
 		return;
+
+	// Allocate space for effects which are placed in this array during the 'load_effect' call
+	const size_t offset = _effects.size();
+	_effects.resize(offset + effect_files.size());
+	_reload_remaining_effects = effect_files.size();
 
 	// Now that we have a list of files, load them in parallel
 	// Split workload into batches instead of launching a thread for every file to avoid launch overhead and stutters due to too many threads being in flight

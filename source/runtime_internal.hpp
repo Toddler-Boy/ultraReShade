@@ -166,6 +166,8 @@ namespace reshade
 		bool enabled_in_screenshot = true;
 		// One of the route's effects (reshade.json): never in the overlay, never saved
 		bool is_route = false;
+		// A route technique annotated "last": runs after every other technique, the user's included
+		bool is_last = false;
 
 		 int64_t time_left = 0;
 
