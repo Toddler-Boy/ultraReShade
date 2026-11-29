@@ -38,17 +38,19 @@ namespace reshade::ultra
 
 	// The ultraGame checkout the environment variable ULTRAGAME_SOURCE names, with Developer mode on; empty otherwise: it holds Data\curation and build.sh,
 	// else the variable is ignored and the reason logged (once, so the first call is made with the log open). With one, the theme is
-	// read from the checkout and its Builds\vs\live is the payload folder
+	// read from the checkout
 	inline constexpr wchar_t	sourceVariable[] = L"ULTRAGAME_SOURCE";
 	[[ nodiscard ]] const std::filesystem::path& sourceFolder ();
 
-	// The folders every game shares, worked out here alone (after findHome). The payload folder holds what games load (addons\, ultragame\,
-	// present\, shaders\, textures\): a variable's folder, else the source folder's Builds\vs\live, else payload beside the index's parent.
-	// NVIDIA's DLLs: a variable's folder, else nvidia beside the index's parent. The variables are for a test, as ULTRAGAME_INDEX
-	inline constexpr wchar_t	payloadVariable[] = L"ULTRAGAME_PAYLOAD";
+	// The folders every game shares, worked out here alone (after findHome). The payload folder holds what games load (reshade\, addons\, ultragame\,
+	// present\, shaders\, textures\): payload beside the index's parent. NVIDIA's DLLs: a variable's folder, else nvidia beside the index's parent.
+	// The variable is for a test, as ULTRAGAME_INDEX
 	inline constexpr wchar_t	nvidiaVariable[] = L"ULTRAGAME_NVIDIA";
 	[[ nodiscard ]] const std::filesystem::path& payloadFolder ();
 	[[ nodiscard ]] const std::filesystem::path& nvidiaFolder ();
+
+	// The test application's other payload folder; called before payloadFolder is first used
+	void setPayloadFolder ( const std::filesystem::path& folder );
 
 	// The private copies add-ons load from, loaded\ in the home. makeCopiesFolder makes it: false when it can't be made (logged once)
 	[[ nodiscard ]] std::filesystem::path copiesFolder ();

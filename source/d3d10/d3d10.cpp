@@ -23,9 +23,6 @@ extern "C" HRESULT WINAPI D3D10CreateDevice(IDXGIAdapter *pAdapter, D3D10_DRIVER
 		pAdapter, DriverType, Software, Flags, SDKVersion, ppDevice);
 	reshade::log::message(reshade::log::level::info, "> Passing on to D3D10CreateDeviceAndSwapChain1.");
 
-	// Initialize export hooks when installed as 'd3d10.dll' first, to ensure other 'D3D10*' entry points below resolve to those, instead of function hooks for 'd3d10_1.dll'
-	reshade::hooks::ensure_export_module_loaded();
-
 	// Only 'd3d10.dll' is guaranteed to be loaded at this point, but the 'D3D10CreateDeviceAndSwapChain1' entry point is in 'd3d10_1.dll', so load that now to make sure hooks can be resolved
 	LoadLibraryW(L"d3d10_1.dll");
 
@@ -58,8 +55,6 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain(IDXGIAdapter *pAdapter, 
 		"Redirecting D3D10CreateDeviceAndSwapChain(pAdapter = %p, DriverType = %d, Software = %p, Flags = %#x, SDKVersion = %u, pSwapChainDesc = %p, ppSwapChain = %p, ppDevice = %p) ...",
 		pAdapter, DriverType, Software, Flags, SDKVersion, pSwapChainDesc, ppSwapChain, ppDevice);
 	reshade::log::message(reshade::log::level::info, "> Passing on to D3D10CreateDeviceAndSwapChain1.");
-
-	reshade::hooks::ensure_export_module_loaded();
 
 	LoadLibraryW(L"d3d10_1.dll");
 

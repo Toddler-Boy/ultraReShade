@@ -291,8 +291,6 @@ set(RESHADE_SOURCE
   source/ultra_process_exit.cpp
   source/ultra_process_exit.hpp
   source/ultra_resource_ids.cpp
-  source/ultra_pass_through.cpp
-  source/ultra_pass_through.hpp
   source/ultra_splash.cpp
   source/ultra_splash.hpp
   source/ultra_version.cpp
@@ -408,7 +406,6 @@ set(RESHADE_SOURCE_DIRECTX
   source/d3d12/d3d12_impl_type_convert.hpp
   source/d3d12/d3d12_pipeline_library.cpp
   source/d3d12/d3d12_pipeline_library.hpp
-  source/d3d12/d3d12_pix.cpp
   source/d3d12/d3d12_resource.cpp
   source/d3d12/d3d12_resource.hpp
   source/d3d12/d3d12_resource_call_vtable.inl
@@ -427,7 +424,6 @@ set(RESHADE_SOURCE_DIRECTX
   source/d3d9/d3d9_impl_swapchain.hpp
   source/d3d9/d3d9_impl_type_convert.cpp
   source/d3d9/d3d9_impl_type_convert.hpp
-  source/d3d9/d3d9_internal.cpp
   source/d3d9/d3d9_pix.cpp
   source/d3d9/d3d9_resource.cpp
   source/d3d9/d3d9_resource.hpp
@@ -438,7 +434,6 @@ set(RESHADE_SOURCE_DIRECTX
   source/dxgi/dxgi.cpp
   source/dxgi/dxgi_adapter.cpp
   source/dxgi/dxgi_adapter.hpp
-  source/dxgi/dxgi_d3d10.cpp
   source/dxgi/dxgi_device.cpp
   source/dxgi/dxgi_device.hpp
   source/dxgi/dxgi_factory.cpp

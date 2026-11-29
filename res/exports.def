@@ -1,3 +1,5 @@
+; The hooks match these names against the system DLLs' exports; ultraReShade exports all but those marked "not hooked"
+; Proxy64.dll and Proxy32.dll export every name of the d3d9.dll, d3d11.dll, d3d12.dll, dxgi.dll, opengl32.dll and dinput8.dll sections
 EXPORTS
 	; d2d1.dll (Uses ordinals in d2d1.lib for all exports)
 	D2D1CreateDevice @7 PRIVATE
@@ -17,13 +19,13 @@ EXPORTS
 	D3DPERF_SetOptions PRIVATE
 	D3DPERF_SetRegion PRIVATE
 
-	Direct3D9ForceHybridEnumeration @16 NONAME PRIVATE
-	Direct3D9SetMaximizedWindowedModeShim @17 NONAME PRIVATE
-	Direct3D9SetSwapEffectUpgradeShim @18 NONAME PRIVATE
-	Direct3D9Force9on12 @19 NONAME PRIVATE
-	Direct3D9SetMaximizedWindowHwndOverride @22 NONAME PRIVATE
-	Direct3D9SetVendorIDLieFor9on12 @23 NONAME PRIVATE
-	Direct3D9EnableMaximizedWindowedModeShim PRIVATE
+	Direct3D9ForceHybridEnumeration @16 NONAME PRIVATE ; not hooked
+	Direct3D9SetMaximizedWindowedModeShim @17 NONAME PRIVATE ; not hooked
+	Direct3D9SetSwapEffectUpgradeShim @18 NONAME PRIVATE ; not hooked
+	Direct3D9Force9on12 @19 NONAME PRIVATE ; not hooked
+	Direct3D9SetMaximizedWindowHwndOverride @22 NONAME PRIVATE ; not hooked
+	Direct3D9SetVendorIDLieFor9on12 @23 NONAME PRIVATE ; not hooked
+	Direct3D9EnableMaximizedWindowedModeShim PRIVATE ; not hooked
 
 	; d3d10.dll
 	D3D10CreateDevice @4 PRIVATE
@@ -61,10 +63,10 @@ EXPORTS
 	D3D12CreateVersionedRootSignatureDeserializer @108 PRIVATE
 	D3D12EnableExperimentalFeatures @110 PRIVATE
 	D3D12GetInterface @111 PRIVATE
-	D3D12PIXEventsReplaceBlock PRIVATE
-	D3D12PIXGetThreadInfo PRIVATE
-	D3D12PIXNotifyWakeFromFenceSignal PRIVATE
-	D3D12PIXReportCounter PRIVATE
+	D3D12PIXEventsReplaceBlock PRIVATE ; not hooked
+	D3D12PIXGetThreadInfo PRIVATE ; not hooked
+	D3D12PIXNotifyWakeFromFenceSignal PRIVATE ; not hooked
+	D3D12PIXReportCounter PRIVATE ; not hooked
 	D3D12SerializeRootSignature PRIVATE
 	D3D12SerializeVersionedRootSignature PRIVATE
 
@@ -77,19 +79,19 @@ EXPORTS
 	CreateDXGIFactory1 PRIVATE
 	CreateDXGIFactory2 PRIVATE
 
-	DXGID3D10CreateDevice PRIVATE
-	DXGID3D10CreateLayeredDevice PRIVATE
-	DXGID3D10ETWRundown PRIVATE
-	DXGID3D10GetLayeredDeviceSize PRIVATE
-	DXGID3D10RegisterLayers PRIVATE
+	DXGID3D10CreateDevice PRIVATE ; not hooked
+	DXGID3D10CreateLayeredDevice PRIVATE ; not hooked
+	DXGID3D10ETWRundown PRIVATE ; not hooked
+	DXGID3D10GetLayeredDeviceSize PRIVATE ; not hooked
+	DXGID3D10RegisterLayers PRIVATE ; not hooked
 
-	CompatValue PRIVATE
-	CompatString PRIVATE
-	DXGIDisableVBlankVirtualization PRIVATE
-	DXGIDumpJournal PRIVATE
+	CompatValue PRIVATE ; not hooked
+	CompatString PRIVATE ; not hooked
+	DXGIDisableVBlankVirtualization PRIVATE ; not hooked
+	DXGIDumpJournal PRIVATE ; not hooked
 	DXGIDeclareAdapterRemovalSupport PRIVATE
 	DXGIGetDebugInterface1 PRIVATE
-	DXGIReportAdapterConfiguration PRIVATE
+	DXGIReportAdapterConfiguration PRIVATE ; not hooked
 
 	; opengl32.dll
 	glAccum PRIVATE

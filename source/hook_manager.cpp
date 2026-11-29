@@ -14,7 +14,6 @@
 
 enum class hook_method
 {
-	export_hook,
 	function_hook,
 	vtable_hook
 };
@@ -33,13 +32,9 @@ struct module_export
 };
 
 extern HMODULE g_module_handle;
-HMODULE g_export_module_handle = nullptr;
-static bool s_is_loading_export_module = false;
-extern std::filesystem::path g_reshade_dll_path;
-static std::filesystem::path s_export_module_path;
 static std::shared_mutex s_hooks_mutex;
 static std::vector<named_hook> s_hooks;
-static std::shared_mutex s_delayed_hook_paths_mutex;
+[[maybe_unused]] static std::shared_mutex s_delayed_hook_paths_mutex;
 static std::vector<std::filesystem::path> s_delayed_hook_paths;
 [[maybe_unused]] static PVOID s_dll_notification_cookie = nullptr;
 
@@ -90,10 +85,6 @@ static bool install_internal(const char *name, reshade::hook &hook, hook_method 
 
 	switch (method)
 	{
-	case hook_method::export_hook:
-		// Export functions are always called directly
-		status = reshade::hook::status::success;
-		break;
 	case hook_method::function_hook:
 		status = hook.install();
 		break;
@@ -175,22 +166,7 @@ static bool install_internal(HMODULE target_module, HMODULE replacement_module, 
 			});
 
 		// Filter out uninteresting functions
-		if (it != replacement_exports.cend() &&
-			std::strcmp(symbol.name, "CompatValue") != 0 &&
-			std::strcmp(symbol.name, "CompatString") != 0 &&
-			std::strcmp(symbol.name, "DXGIDisableVBlankVirtualization") != 0 &&
-			std::strcmp(symbol.name, "DXGIDumpJournal") != 0 &&
-			std::strcmp(symbol.name, "DXGIReportAdapterConfiguration") != 0 &&
-			std::strcmp(symbol.name, "DXGID3D10CreateDevice") != 0 &&
-			std::strcmp(symbol.name, "DXGID3D10CreateLayeredDevice") != 0 &&
-			std::strcmp(symbol.name, "DXGID3D10ETWRundown") != 0 &&
-			std::strcmp(symbol.name, "DXGID3D10GetLayeredDeviceSize") != 0 &&
-			std::strcmp(symbol.name, "DXGID3D10RegisterLayers") != 0 &&
-			std::strcmp(symbol.name, "D3D12PIXEventsReplaceBlock") != 0 &&
-			std::strcmp(symbol.name, "D3D12PIXGetThreadInfo") != 0 &&
-			std::strcmp(symbol.name, "D3D12PIXNotifyWakeFromFenceSignal") != 0 &&
-			std::strcmp(symbol.name, "D3D12PIXReportCounter") != 0 &&
-			std::strcmp(symbol.name, "Direct3D9EnableMaximizedWindowedModeShim") != 0)
+		if (it != replacement_exports.cend())
 		{
 #if RESHADE_VERBOSE_LOG
 			reshade::log::message(reshade::log::level::debug, "  | %-016p | %-7hu | %-50s |", reinterpret_cast<uintptr_t>(symbol.address), symbol.ordinal, symbol.name);
@@ -240,11 +216,6 @@ static bool uninstall_internal(const char *name, reshade::hook &hook, hook_metho
 
 	switch (method)
 	{
-	case hook_method::export_hook:
-#if RESHADE_VERBOSE_LOG
-		reshade::log::message(reshade::log::level::debug, "> Skipped.");
-#endif
-		return true;
 	case hook_method::function_hook:
 		status = hook.uninstall();
 		break;
@@ -313,9 +284,6 @@ static T call_unchecked(T replacement)
 
 static void install_delayed_hooks(const std::filesystem::path &loaded_path, bool check_all = false)
 {
-	if (s_is_loading_export_module)
-		return;
-
 	// Ignore this call if unable to acquire the mutex to avoid possible deadlock
 	std::unique_lock<std::shared_mutex> lock(s_delayed_hook_paths_mutex, std::try_to_lock);
 	if (!lock.owns_lock())
@@ -340,6 +308,7 @@ static void install_delayed_hooks(const std::filesystem::path &loaded_path, bool
 			reshade::log::message(reshade::log::level::error, "Failed to install hooks for '%s'!", path.u8string().c_str());
 	};
 
+	// The file name only picks the entry, the module is asked for by the entry's full path: a DLL of the same name in another folder (a game's proxy) is not it
 	if (const auto it = std::find_if(s_delayed_hook_paths.begin(), s_delayed_hook_paths.end(),
 			[loaded_target_name = loaded_path.has_extension() ? loaded_path.filename() : loaded_path.filename().replace_extension(L".dll")](const std::filesystem::path &path) {
 				const std::filesystem::path target_name = path.filename();
@@ -356,9 +325,11 @@ static void install_delayed_hooks(const std::filesystem::path &loaded_path, bool
 			lock.unlock();
 
 			install_delayed_hook_path(path, delayed_handle);
+			return;
 		}
 	}
-	else if (check_all)
+
+	if (check_all)
 	{
 		const auto remove = std::remove_if(s_delayed_hook_paths.begin(), s_delayed_hook_paths.end(), [&](const std::filesystem::path &path) {
 			if (const HMODULE delayed_handle = check_delayed_hook_path(path))
@@ -504,16 +475,6 @@ void reshade::hooks::uninstall()
 
 	s_dll_notification_cookie = nullptr;
 #endif
-
-	// Free reference to the module loaded for export hooks
-	// Otherwise a subsequent call to 'LoadLibrary' could return the handle to the still loaded export module, instead of loading the ReShade module again
-	// Unfortunately this is not technically safe to call from 'DllMain' ...
-	if (g_export_module_handle)
-	{
-		if (!FreeLibrary(g_export_module_handle))
-			log::message(log::level::warning, "Failed to unload '%s' with error code %lu!", s_export_module_path.u8string().c_str(), GetLastError());
-		g_export_module_handle = nullptr;
-	}
 }
 
 void reshade::hooks::register_module(const std::filesystem::path &target_path)
@@ -553,32 +514,10 @@ void reshade::hooks::register_module(const std::filesystem::path &target_path)
 
 	log::message(log::level::info, "Registering hooks for '%s' ...", target_path.u8string().c_str());
 
-	// Compare module names and delay export hooks for later installation since we cannot call 'LoadLibrary' from this function (it is called from 'DLLMain', which does not allow this)
-	// Do a case insensitive comparison here to catch cases like "OPENGL32" refering to the same module as "opengl32.dll"
-	assert(target_path.extension() == L".dll");
-	const std::filesystem::path target_name = target_path.filename();
-	const std::filesystem::path replacement_name = g_reshade_dll_path.filename();
-	if (_wcsicmp(target_name.c_str(), replacement_name.c_str()) == 0)
-	{
-		assert(target_path != g_reshade_dll_path && target_path.is_absolute());
-
-		if (!s_export_module_path.empty())
-		{
-			log::message(log::level::info, "> Skipped.");
-		}
-		else
-		{
-			log::message(log::level::info, "> Delayed until first call to an exported function.");
-
-			register_export_module(target_path);
-
-			// Register for function hooking as well, in case a third party (like NVIDIA Streamline) explicitly loads the system library between now and the first call to an exported function
-			s_delayed_hook_paths.push_back(target_path);
-		}
-	}
-	// Similarly, if the target module was not loaded yet, wait for it to get loaded in one of the 'LoadLibrary' hooks and install it then
+	// If the target module was not loaded yet, wait for it to get loaded in one of the 'LoadLibrary' hooks and install it then, since we cannot call 'LoadLibrary' from this function (it is called from 'DLLMain', which does not allow this)
 	// Pin the module so it cannot be unloaded by the application and cause problems when ReShade tries to call into it afterwards
-	else if (HMODULE handle; !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, target_path.c_str(), &handle))
+	assert(target_path.extension() == L".dll");
+	if (HMODULE handle; !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, target_path.c_str(), &handle))
 	{
 		log::message(log::level::info, "> Delayed.");
 
@@ -593,40 +532,6 @@ void reshade::hooks::register_module(const std::filesystem::path &target_path)
 			log::message(log::level::error, "Failed to install hooks for '%s'!", target_path.u8string().c_str());
 	}
 }
-void reshade::hooks::register_export_module(const std::filesystem::path &target_path)
-{
-	s_export_module_path = target_path;
-}
-
-void reshade::hooks::ensure_export_module_loaded()
-{
-	const std::unique_lock<std::shared_mutex> lock(s_delayed_hook_paths_mutex);
-
-	if (!g_export_module_handle && !s_export_module_path.empty())
-	{
-		assert(s_export_module_path.is_absolute() && !s_is_loading_export_module);
-
-		log::message(log::level::info, "Installing export hooks for '%s' ...", s_export_module_path.u8string().c_str());
-
-		s_is_loading_export_module = true;
-		const HMODULE handle = LoadLibraryW(s_export_module_path.c_str());
-		s_is_loading_export_module = false;
-
-		if (handle != nullptr)
-		{
-			assert(handle != g_module_handle);
-
-			install_internal(handle, g_module_handle, hook_method::export_hook);
-
-			g_export_module_handle = handle;
-			s_delayed_hook_paths.erase(std::remove(s_delayed_hook_paths.begin(), s_delayed_hook_paths.end(), s_export_module_path), s_delayed_hook_paths.end());
-		}
-		else
-		{
-			log::message(log::level::error, "Failed to load '%s' with error code %lu!", s_export_module_path.u8string().c_str(), GetLastError());
-		}
-	}
-}
 
 bool reshade::hooks::is_hooked(hook::address target)
 {
@@ -635,15 +540,9 @@ bool reshade::hooks::is_hooked(hook::address target)
 
 reshade::hook::address reshade::hooks::call(hook::address replacement, hook::address target)
 {
-	for (int attempt = 0; attempt < 2; ++attempt)
-	{
-		const hook hook = find_internal(target, replacement);
-		if (hook.valid())
-			return hook.call();
-		else if (attempt == 0)
-			// If the hook does not exist yet, delay-load export hooks and try again
-			ensure_export_module_loaded();
-	}
+	const hook hook = find_internal(target, replacement);
+	if (hook.valid())
+		return hook.call();
 
 	log::message(log::level::error, "Unable to resolve hook for %p!", replacement);
 

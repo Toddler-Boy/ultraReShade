@@ -25,6 +25,8 @@ namespace
 	// The index's folder (%APPDATA%\ultraGame\user): homes are in its games folder, ultraGame's settings beside it
 	std::filesystem::path	indexFolder;
 	std::string				title;
+	std::filesystem::path	payloadOverride;
+	bool					isPayloadWorkedOut = false;
 
 	[[ nodiscard ]] std::wstring environmentValue ( const wchar_t* name )
 	{
@@ -79,11 +81,9 @@ namespace
 		} );
 	}
 
-	// A folder a variable names, absolute and without a closing separator; empty when it names none
-	[[ nodiscard ]] std::filesystem::path folderOf ( const wchar_t* variable )
+	// A folder as a value names it, absolute and without a closing separator; empty when it names none
+	[[ nodiscard ]] std::filesystem::path folderNamed ( const std::wstring& value )
 	{
-		const auto	value = environmentValue ( variable );
-
 		if ( value.empty () )
 			return {};
 
@@ -94,6 +94,11 @@ namespace
 			folder = folder.parent_path ();
 
 		return folder;
+	}
+
+	[[ nodiscard ]] std::filesystem::path folderOf ( const wchar_t* variable )
+	{
+		return folderNamed ( environmentValue ( variable ) );
 	}
 
 	void tellDebugger ( const std::wstring& text )
@@ -216,14 +221,24 @@ const std::filesystem::path& reshade::ultra::sourceFolder ()
 }
 //-----------------------------------------------------------------------------
 
+void reshade::ultra::setPayloadFolder ( const std::filesystem::path& folder )
+{
+	if ( isPayloadWorkedOut )
+	{
+		tellDebugger ( L"the payload folder was already worked out, '" + folder.native () + L"' comes too late." );
+		return;
+	}
+
+	payloadOverride = folderNamed ( folder.native () );
+}
+//-----------------------------------------------------------------------------
+
 const std::filesystem::path& reshade::ultra::payloadFolder ()
 {
 	static const auto	folder = []
 	{
-		if ( auto named = folderOf ( payloadVariable ); ! named.empty () )
-			return named;
-
-		return ! sourceFolder ().empty () ? sourceFolder () / L"Builds" / L"vs" / L"live" : indexFolder.parent_path () / L"payload";
+		isPayloadWorkedOut = true;
+		return ! payloadOverride.empty () ? payloadOverride : indexFolder.parent_path () / L"payload";
 	} ();
 
 	return folder;

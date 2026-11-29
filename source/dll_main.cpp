@@ -10,7 +10,6 @@
 #include "addon_manager.hpp"
 #include "ultra_home.hpp"
 #include "ultra_main_log.hpp"
-#include "ultra_pass_through.hpp"
 #include "ultra_version.hpp"
 #include <Windows.h>
 #include <Psapi.h>
@@ -64,8 +63,11 @@ std::filesystem::path get_module_path(HMODULE module)
 static PVOID s_exception_handler_handle = nullptr;
 #endif
 
-// A proxy in an exe ultraGame did not install into: its exports forward to the system DLL, nothing else runs
-static bool s_is_pass_through = false;
+// A system DLL's name in a game is the proxy's (Proxy64.dll, Proxy32.dll), never ultraReShade's
+static bool is_system_dll_name(const std::filesystem::path &file)
+{
+	return GetFileAttributesW((get_system_path() / file.filename()).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 {
@@ -79,21 +81,16 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 			g_reshade_dll_path = get_module_path(hModule);
 			g_target_executable_path = get_module_path(nullptr);
 
-			const std::filesystem::path module_name = g_reshade_dll_path.stem();
+			if (is_system_dll_name(g_reshade_dll_path))
+			{
+				OutputDebugStringW((L"ultraReShade: '" + g_reshade_dll_path.native() + L"' has a system DLL's name, which ultraReShade no longer loads under: refused.\n").c_str());
+				return FALSE; // FALSE makes the 'LoadLibrary' call that loaded this instance fail
+			}
 
-			const bool is_d3d = _wcsnicmp(module_name.c_str(), L"d3d", 3) == 0;
-			const bool is_dxgi = _wcsicmp(module_name.c_str(), L"dxgi") == 0;
-			const bool is_opengl = _wcsicmp(module_name.c_str(), L"opengl32") == 0;
-
-			// Only in an exe ultraGame installed into: the index names its home, which is the base path. Elsewhere a proxy only
-			// forwards to the system DLL, and the Vulkan layer does not load
+			// Only in an exe ultraGame installed into: the index names its home, which is the base path. The Vulkan layer does not load elsewhere either
 			g_reshade_base_path = reshade::ultra::findHome(g_target_executable_path);
 			if (g_reshade_base_path.empty())
-			{
-				const std::filesystem::path system_dll = reshade::ultra::proxiedSystemDll(hModule);
-				s_is_pass_through = !system_dll.empty() && reshade::ultra::startPassThrough(hModule, system_dll);
-				return s_is_pass_through ? TRUE : FALSE; // FALSE makes the 'LoadLibrary' call that loaded this instance fail
-			}
+				return FALSE;
 
 			// The log opens before the settings are read, so a problem with them is in it
 			if (!GetEnvironmentVariableW(L"RESHADE_DISABLE_LOGGING", nullptr, 0))
@@ -197,13 +194,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 
 			// Register modules to hook
 			{
-				std::filesystem::path export_module_path;
-				if (config.get("PROXY", "EnableProxyLibrary") &&
-					config.get("PROXY", "ProxyLibrary", export_module_path))
-				{
-					reshade::hooks::register_export_module(g_reshade_base_path / export_module_path);
-				}
-
 				if (!GetEnvironmentVariableW(L"RESHADE_DISABLE_INPUT_HOOK", nullptr, 0))
 				{
 					g_exit_event = CreateEvent(nullptr, TRUE, FALSE, nullptr);
@@ -217,40 +207,31 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 				if (!GetEnvironmentVariableW(L"RESHADE_DISABLE_GRAPHICS_HOOK", nullptr, 0))
 				{
 					// Can optionally hook the graphics entry points exported by NVIDIA Streamline, instead of the system ones, to have ReShade apply before Streamline
-					// This does not work when module is called dxgi.dll though, as Streamline would then load the ReShade module itself again to continue its call chain
-					const bool streamline = !is_d3d && !is_dxgi && config.get("INSTALL", "HookStreamline");
+					const bool streamline = config.get("INSTALL", "HookStreamline");
 					if (streamline)
 					{
 						reshade::hooks::register_module(L"sl.interposer.dll");
 					}
 
-					const auto get_target_path = [](bool any, const wchar_t *dll) { return any ? dll : get_system_path() / dll; };
-
-					// Only register DirectX hooks when module is not called opengl32.dll
-					if ((!is_opengl && !streamline) || config.get("INSTALL", "HookDirectX"))
+					if (!streamline || config.get("INSTALL", "HookDirectX"))
 					{
-						// Register DirectDraw module in case it was used to load ReShade (but ignore otherwise)
-						if (_wcsicmp(module_name.c_str(), L"ddraw") == 0)
-							reshade::hooks::register_module(get_system_path() / L"ddraw.dll");
-
 						reshade::hooks::register_module(get_system_path() / L"d2d1.dll");
 #if ULTRARESHADE_D3D9
 						reshade::hooks::register_module(get_system_path() / L"d3d9.dll");
 #endif
 
 #if ULTRARESHADE_D3D10
-						reshade::hooks::register_module(get_target_path(!export_module_path.empty() && is_dxgi, L"d3d10.dll"));
-						reshade::hooks::register_module(get_target_path(!export_module_path.empty() && is_dxgi, L"d3d10_1.dll"));
+						reshade::hooks::register_module(get_system_path() / L"d3d10.dll");
+						reshade::hooks::register_module(get_system_path() / L"d3d10_1.dll");
 #endif
-						reshade::hooks::register_module(get_target_path(!export_module_path.empty() && is_dxgi, L"d3d11.dll"));
+						reshade::hooks::register_module(get_system_path() / L"d3d11.dll");
 
-						reshade::hooks::register_module(get_target_path(!export_module_path.empty() && is_dxgi, L"d3d12.dll"));
+						reshade::hooks::register_module(get_system_path() / L"d3d12.dll");
 
-						reshade::hooks::register_module(get_target_path(!export_module_path.empty() && is_d3d && !is_dxgi, L"dxgi.dll"));
+						reshade::hooks::register_module(get_system_path() / L"dxgi.dll");
 					}
 
-					// Only register OpenGL hooks when module is not called any D3D module name
-					if ((!is_d3d && !is_dxgi && !streamline) || config.get("INSTALL", "HookOpenGL"))
+					if (!streamline || config.get("INSTALL", "HookOpenGL"))
 					{
 						reshade::hooks::register_module(get_system_path() / L"opengl32.dll");
 					}
@@ -263,30 +244,27 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 		}
 		break;
 	case DLL_PROCESS_DETACH:
-		if (!s_is_pass_through)
+		reshade::log::message(reshade::log::level::info, "Exiting ...");
+
+		reshade::hooks::uninstall();
+
+		// Module is now invalid, so break out of any message loops that may still have it in the call stack (see 'HookGetMessage' implementation in input_windows.cpp)
+		// This is necessary since a different thread may have called into the 'GetMessage' hook from ReShade, but may not receive a message until after the ReShade module was unloaded
+		// At that point it would return to code that was already unloaded and crash
+		// Hooks were already uninstalled now, so after returning from any existing 'GetMessage' hook call, application will call the real one next and things continue to work
+		if (g_exit_event != nullptr)
 		{
-			reshade::log::message(reshade::log::level::info, "Exiting ...");
-
-			reshade::hooks::uninstall();
-
-			// Module is now invalid, so break out of any message loops that may still have it in the call stack (see 'HookGetMessage' implementation in input_windows.cpp)
-			// This is necessary since a different thread may have called into the 'GetMessage' hook from ReShade, but may not receive a message until after the ReShade module was unloaded
-			// At that point it would return to code that was already unloaded and crash
-			// Hooks were already uninstalled now, so after returning from any existing 'GetMessage' hook call, application will call the real one next and things continue to work
-			if (g_exit_event != nullptr)
-			{
-				SetEvent(g_exit_event);
-				Sleep(1000);
-				CloseHandle(g_exit_event);
-			}
+			SetEvent(g_exit_event);
+			Sleep(1000);
+			CloseHandle(g_exit_event);
+		}
 
 #ifndef NDEBUG
-			if (s_exception_handler_handle != nullptr)
-				RemoveVectoredExceptionHandler(s_exception_handler_handle);
+		if (s_exception_handler_handle != nullptr)
+			RemoveVectoredExceptionHandler(s_exception_handler_handle);
 #endif
 
-			reshade::log::message(reshade::log::level::info, "Finished exiting.");
-		}
+		reshade::log::message(reshade::log::level::info, "Finished exiting.");
 		break;
 	}
 

@@ -1,10 +1,10 @@
 // ReShadeDrawBench64.exe / ReShadeDrawBench32.exe: a draw-heavy D3D11 / D3D12 frame loop that links no ReShade code,
-// so any ReShade DLL (official or fork) placed next to it as dxgi.dll is measured the way a game loads it (the present
-// route's proxy). Without a dxgi.dll next to it, it measures the bare API.
+// so any ReShade DLL named by -load is measured the way a game loads it (the proxy loads it before the game's device is
+// made). Without -load it measures the bare API.
 // Every draw does what a game's draw stream does: a pipeline bind, a constant update, a descriptor bind and an indexed draw.
 // Command line: -d3d11 (default) | -d3d12, -draws <n> (5000), -targets <k> render target switches per frame (0),
 // -frames <n> measured frames (600), -warmup <n> (300), -width/-height, -out <file> (results line, appended),
-// -label <text>, -background, -owner <name> (as the test app, for Tools/test-run.sh)
+// -load <dll path> (loaded before the device is created), -label <text>, -background, -owner <name> (as the test app, for Tools/test-run.sh)
 // Result: CPU ms per frame for recording the draws (submit), for Present (present: ReShade's runtime work sits here)
 // and frame to frame (frame), each as average and 99th percentile.
 
@@ -58,6 +58,7 @@ namespace
 		std::string owner;
 		std::string label;
 		std::string out;
+		std::wstring load;
 	};
 
 	struct Sample
@@ -150,6 +151,8 @@ float4 ps_alt(VsOut i) : SV_Target { return i.col.bgra * tint[0]; }
 				o.label = narrow(argv[++i]);
 			else if (a == L"-out" && has_value)
 				o.out = narrow(argv[++i]);
+			else if (a == L"-load" && has_value)
+				o.load = argv[++i];
 		}
 		LocalFree(argv);
 		o.draws = std::max(1, o.draws);
@@ -655,6 +658,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int)
 	const Options o = parseOptions();
 	s_background = o.background;
 
+	if (!o.load.empty() && LoadLibraryW(o.load.c_str()) == nullptr)
+	{
+		std::printf("-load: '%ls' does not load (error code %lu)\n", o.load.c_str(), GetLastError());
+		return 6;
+	}
+
 	WNDCLASSW wc = {};
 	wc.lpfnWndProc = windowProc;
 	wc.hInstance = instance;
@@ -689,14 +698,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int)
 	stats(present, present_avg, present_p99);
 	stats(frame, frame_avg, frame_p99);
 
-	const bool reshade = GetModuleHandleW(L"dxgi.dll") != nullptr && [] {
-		wchar_t path[MAX_PATH] = {};
-		GetModuleFileNameW(GetModuleHandleW(L"dxgi.dll"), path, MAX_PATH);
-		return std::wcsstr(path, L"ystem32") == nullptr && std::wcsstr(path, L"YSTEM32") == nullptr;
-	}();
 	char line[512];
-	std::snprintf(line, sizeof(line), "%s %s draws %d targets %d frames %zu proxy %s | submit %.3f / %.3f | present %.3f / %.3f | frame %.3f / %.3f ms (avg / p99)\n",
-		o.label.empty() ? "-" : o.label.c_str(), o.d3d12 ? "d3d12" : "d3d11", o.draws, o.targets, samples.size(), reshade ? "yes" : "no",
+	std::snprintf(line, sizeof(line), "%s %s draws %d targets %d frames %zu load %s | submit %.3f / %.3f | present %.3f / %.3f | frame %.3f / %.3f ms (avg / p99)\n",
+		o.label.empty() ? "-" : o.label.c_str(), o.d3d12 ? "d3d12" : "d3d11", o.draws, o.targets, samples.size(), o.load.empty() ? "no" : "yes",
 		submit_avg, submit_p99, present_avg, present_p99, frame_avg, frame_p99);
 	if (!o.out.empty())
 		if (FILE *f = nullptr; fopen_s(&f, o.out.c_str(), "a") == 0)

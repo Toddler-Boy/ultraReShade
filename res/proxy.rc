@@ -1,0 +1,32 @@
+#include <winresrc.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION VERSION_MAJOR,VERSION_MINOR,VERSION_REVISION,VERSION_BUILD
+ PRODUCTVERSION VERSION_MAJOR,VERSION_MINOR,VERSION_REVISION,VERSION_BUILD
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040004b0"
+        BEGIN
+            VALUE "FileVersion", VERSION_STRING_FILE
+            VALUE "ProductName", "ultraReShade"
+            VALUE "ProductVersion", VERSION_STRING_PRODUCT
+            VALUE "FileDescription", "ultraReShade proxy"
+#ifndef _WIN64
+            VALUE "OriginalFilename", "Proxy32.dll"
+#else
+            VALUE "OriginalFilename", "Proxy64.dll"
+#endif
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x400, 0x4b0
+    END
+END

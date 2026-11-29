@@ -13,6 +13,7 @@
 #include <cwchar> // std::wcslen
 #include <cstring> // std::memcmp, std::memcpy, std::strlen
 #include <algorithm> // std::copy_n, std::find, std::find_if, std::max, std::min
+#include <filesystem> // std::filesystem::path
 #include <utf8/unchecked.h>
 #include <dxgi1_4.h>
 
@@ -23,9 +24,11 @@ constexpr size_t heap_index_start = 24;
 constexpr size_t heap_index_start = 28;
 #endif
 
+extern std::filesystem::path get_system_path();
+
 static auto adapter_from_device(ID3D12Device *device, DXGI_ADAPTER_DESC *adapter_desc) -> const com_ptr<IDXGIAdapter>
 {
-	auto CreateDXGIFactory2_orig = reinterpret_cast<decltype(&CreateDXGIFactory2)>(GetProcAddress(GetModuleHandleW(L"dxgi.dll"), "CreateDXGIFactory2"));
+	auto CreateDXGIFactory2_orig = reinterpret_cast<decltype(&CreateDXGIFactory2)>(GetProcAddress(GetModuleHandleW((get_system_path() / L"dxgi.dll").c_str()), "CreateDXGIFactory2"));
 	if (reshade::hooks::is_hooked(CreateDXGIFactory2_orig))
 		CreateDXGIFactory2_orig = reshade::hooks::call<decltype(&CreateDXGIFactory2)>(nullptr, CreateDXGIFactory2_orig);
 	assert(CreateDXGIFactory2_orig != nullptr);
@@ -1440,7 +1443,7 @@ bool reshade::d3d12::device_impl::create_pipeline_layout(uint32_t param_count, c
 	}
 
 	const auto D3D12SerializeVersionedRootSignature_orig = reinterpret_cast<decltype(&D3D12SerializeVersionedRootSignature)>(
-		GetProcAddress(GetModuleHandleW(L"d3d12.dll"), "D3D12SerializeVersionedRootSignature"));
+		GetProcAddress(GetModuleHandleW((get_system_path() / L"d3d12.dll").c_str()), "D3D12SerializeVersionedRootSignature"));
 	assert(D3D12SerializeVersionedRootSignature_orig != nullptr);
 
 	D3D12_VERSIONED_ROOT_SIGNATURE_DESC internal_desc = { D3D_ROOT_SIGNATURE_VERSION_1_1 };

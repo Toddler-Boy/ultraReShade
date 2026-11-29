@@ -266,9 +266,9 @@ std::filesystem::path reshade::ultra::seedTestHome ( const std::filesystem::path
 	SetEnvironmentVariableW ( shaderCacheVariable, ( options.work / L"cache" ).c_str () );
 
 	if ( ! options.payload.empty () )
-		SetEnvironmentVariableW ( payloadVariable, options.payload.c_str () );
+		setPayloadFolder ( options.payload );
 
-	// The payload folder comes from the index and the settings just written, as the DLL works it out
+	// The payload folder comes from the index just written (or -payload), as the DLL works it out
 	if ( findHome ( exe ).empty () )
 	{
 		tellDebugger ( "the index just written does not name the test application." );
