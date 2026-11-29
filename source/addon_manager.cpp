@@ -11,7 +11,9 @@
 #include "ultra_addon_reload.hpp"
 #include "ultra_home.hpp"
 #include "ultra_file_watch.hpp"
+#include "ultra_ngx_start.hpp"
 #include <algorithm> // std::find, std::find_if, std::remove, std::remove_if
+#include <cstring>
 #include <filesystem>
 #include <intrin.h>
 #include <Windows.h>
@@ -206,7 +208,7 @@ void reshade::load_addons()
 	register_addon_resource_ids();
 	register_addon_ui();
 
-	// reshade.json's list is the load order and the whole truth: built-in add-ons by name, the others by file name in [ADDON] AddonPath
+	// reshade.json's list is the load order and the whole truth: built-in add-ons by name, the others by file name in the payload folder's addons
 	const json::value *const addons = config.curated_member("addons");
 	if (ReShadeJsonGetType(addons) != json::type::array)
 	{
@@ -214,21 +216,10 @@ void reshade::load_addons()
 		return;
 	}
 
-	std::filesystem::path addon_search_path;
-	config.get("ADDON", "AddonPath", addon_search_path);
-	const bool has_addon_path = addon_search_path.is_absolute();
+	const std::filesystem::path addon_folder = ultra::payloadFolder() / L"addons";
+	const bool has_addon_folder = is_loading && ultra::startAddonReload();
 	if (is_loading)
-	{
-		if (has_addon_path)
-		{
-			if (!ultra::sourceFolder().empty())
-				ultra::startAddonReload(addon_search_path);
-			else
-				log::message(log::level::info, "No source folder: add-ons load in place and do not reload.");
-		}
-		else
-			log::message(log::level::error, "[ADDON] AddonPath is not an absolute path ('%s'), so no add-on file loads!", addon_search_path.u8string().c_str());
-	}
+		ultra::followNgxStart();
 
 	for (size_t i = 0, count = ReShadeJsonGetSize(addons); i < count; ++i)
 	{
@@ -264,7 +255,7 @@ void reshade::load_addons()
 			continue;
 		}
 
-		if (!is_loading || !has_addon_path)
+		if (!has_addon_folder)
 			continue;
 
 		if (path.extension() != L".addon" &&
@@ -283,12 +274,17 @@ void reshade::load_addons()
 				[&path](const addon_info &info) { return path.filename().u8string() == info.file; }))
 			continue;
 
-		const std::filesystem::path file = addon_search_path / path;
+		const std::filesystem::path file = addon_folder / path;
+		if (std::error_code error; !std::filesystem::is_regular_file(file, error))
+		{
+			log::message(log::level::error, "Add-on '%s' is not in '%s', it is left out.", name.c_str(), addon_folder.u8string().c_str());
+			continue;
+		}
+
 		log::message(log::level::info, "Loading add-on from '%s' ...", file.u8string().c_str());
 
-		// Use 'LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR' to temporarily add add-on search path to the list of directories 'LoadLibraryEx' will use to resolve DLL dependencies
-		const std::filesystem::path source = ultra::addonSource(file);
-		const std::filesystem::path load_path = ultra::addonLoadPath(source, file.parent_path());
+		// Use 'LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR' to temporarily add the copy's folder to the list of directories 'LoadLibraryEx' will use to resolve DLL dependencies
+		const std::filesystem::path load_path = ultra::addonLoadPath(file);
 		if (load_path.empty())
 			continue;
 		const HMODULE module = LoadLibraryExW(load_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -311,7 +307,7 @@ void reshade::load_addons()
 		if (addon_info *const registered_info = find_addon(module))
 		{
 			registered_info->external = false;
-			ultra::watchAddon(module, source);
+			ultra::watchAddon(module, file);
 		}
 		else
 		{
@@ -512,6 +508,44 @@ bool ReShadeGetAddonSource(void *module, wchar_t *path, uint32_t capacity)
 
 	source.native().copy(path, source.native().size());
 	path[source.native().size()] = L'\0';
+	return true;
+}
+
+bool ReShadeGetFolder(const char *name, wchar_t *path, uint32_t capacity)
+{
+	if (name == nullptr || path == nullptr || capacity == 0)
+	{
+		reshade::log::message(reshade::log::level::error, "ReShadeGetFolder was called without a name or room for the path.");
+		return false;
+	}
+
+	path[0] = L'\0';
+
+	std::filesystem::path folder;
+	if (std::strcmp(name, "payload") == 0)
+		folder = reshade::ultra::payloadFolder();
+	else if (std::strcmp(name, "nvidia") == 0)
+		folder = reshade::ultra::nvidiaFolder();
+	else if (std::strcmp(name, "copies") == 0)
+	{
+		if (!reshade::ultra::makeCopiesFolder())
+			return false;
+		folder = reshade::ultra::copiesFolder();
+	}
+	else
+	{
+		reshade::log::message(reshade::log::level::error, "ReShadeGetFolder knows no folder named '%s'.", name);
+		return false;
+	}
+
+	if (folder.native().size() >= capacity)
+	{
+		reshade::log::message(reshade::log::level::error, "The folder '%s' does not fit the %u characters ReShadeGetFolder was given.", folder.u8string().c_str(), capacity);
+		return false;
+	}
+
+	folder.native().copy(path, folder.native().size());
+	path[folder.native().size()] = L'\0';
 	return true;
 }
 

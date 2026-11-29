@@ -24,6 +24,7 @@ RESHADE_API_LIBRARY_DECL bool ReShadeRunExclusive ( void* module, void ( *callba
 RESHADE_API_LIBRARY_DECL bool ReShadeReloadAddon ( void* module );
 RESHADE_API_LIBRARY_DECL void ReShadeGetBuild ( const char** number, const char** built );
 RESHADE_API_LIBRARY_DECL bool ReShadeGetAddonSource ( void* module, wchar_t* path, uint32_t capacity );
+RESHADE_API_LIBRARY_DECL bool ReShadeGetFolder ( const char* name, wchar_t* path, uint32_t capacity );
 RESHADE_API_LIBRARY_DECL UgLookup ReShadeHost ( UgLookup other );
 RESHADE_API_LIBRARY_DECL const ReShadeWidgetTable* ReShadeGetWidgetTable ( uint32_t bytes );
 
@@ -136,8 +137,8 @@ namespace reshade
 #endif
 	}
 
-	// The file the add-on's code was loaded from (module null: this add-on): with Developer mode on, which loads add-ons
-	// from copies, the file the copy was made from. False, path empty, where the module is none of an add-on's, the path does not fit
+	// The file the add-on's code was loaded from (module null: this add-on): add-ons load from copies, so the payload folder's
+	// file the copy was made from. False, path empty, where the module is none of an add-on's, the path does not fit
 	// capacity (in characters) or this ReShade has no such function
 	inline bool get_addon_source ( void* module, wchar_t* path, uint32_t capacity )
 	{
@@ -147,6 +148,25 @@ namespace reshade
 		static const auto	func = reinterpret_cast<bool ( * ) ( void*, wchar_t*, uint32_t )> (
 			GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeGetAddonSource" ) );
 		if ( func != nullptr && func ( module != nullptr ? module : internal::get_current_module_handle (), path, capacity ) )
+			return true;
+		if ( path != nullptr && capacity > 0 )
+			path[ 0 ] = L'\0';
+		return false;
+#endif
+	}
+
+	// A folder every game shares, by name, as an absolute path without a closing separator: "payload" (what games load: addons\,
+	// ultragame\, present\, shaders\, textures\), "nvidia" (NVIDIA's DLLs) and "copies" (the private copies add-ons load from, made
+	// by this call). False, path empty, for another name (logged), a path that does not fit capacity (in characters), a folder that
+	// can't be made, or a ReShade without this function
+	inline bool get_folder ( const char* name, wchar_t* path, uint32_t capacity )
+	{
+#if defined(RESHADE_API_LIBRARY)
+		return ReShadeGetFolder ( name, path, capacity );
+#else
+		static const auto	func = reinterpret_cast<bool ( * ) ( const char*, wchar_t*, uint32_t )> (
+			GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeGetFolder" ) );
+		if ( func != nullptr && func ( name, path, capacity ) )
 			return true;
 		if ( path != nullptr && capacity > 0 )
 			path[ 0 ] = L'\0';

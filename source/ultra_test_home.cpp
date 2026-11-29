@@ -28,7 +28,10 @@ namespace
 		std::vector<std::string>	addons;
 		bool						hasAddons = false;
 		bool						hasNoEffects = false;
-		std::filesystem::path		addonBuild;
+		std::vector<std::string>	effectFiles;
+		bool						hasEffectFiles = false;
+		std::vector<std::string>	installedEffects;
+		std::filesystem::path		payload;
 		std::string					curatedKey;
 		unsigned					curatedVirtualKey = 0;
 	};
@@ -65,11 +68,6 @@ namespace
 		return quoted ( narrow ( path.native () ) );
 	}
 
-	[[ nodiscard ]] std::string pathList ( const std::filesystem::path& path )
-	{
-		return "[ " + quotedPath ( path ) + " ]";
-	}
-
 	[[ nodiscard ]] std::string stringList ( const std::vector<std::string>& items )
 	{
 		std::string	result = "[";
@@ -92,6 +90,22 @@ namespace
 		return narrow ( lower );
 	}
 
+	[[ nodiscard ]] std::vector<std::string> splitList ( const std::wstring& list )
+	{
+		std::vector<std::string>	items;
+
+		for ( size_t begin = 0; begin <= list.size (); )
+		{
+			const auto	end = std::min ( list.find ( L',', begin ), list.size () );
+
+			if ( end > begin )
+				items.push_back ( narrow ( list.substr ( begin, end - begin ) ) );
+			begin = end + 1;
+		}
+
+		return items;
+	}
+
 	[[ nodiscard ]] Options readOptions ()
 	{
 		Options		options;
@@ -108,21 +122,22 @@ namespace
 			}
 			else if ( is ( argv[ i ], L"-no-effects" ) )
 				options.hasNoEffects = true;
-			else if ( is ( argv[ i ], L"-addon-build" ) && i + 1 < argc )
-				options.addonBuild = argv[ ++i ];
+			else if ( is ( argv[ i ], L"-installed" ) && i + 1 < argc )
+				options.installedEffects = splitList ( argv[ ++i ] );
+			else if ( is ( argv[ i ], L"-payload" ) && i + 1 < argc )
+			{
+				std::error_code	ec;
+				options.payload = std::filesystem::absolute ( argv[ ++i ], ec );
+			}
 			else if ( is ( argv[ i ], L"-addons" ) && i + 1 < argc )
 			{
 				options.hasAddons = true;
-				const std::wstring	list = argv[ ++i ];
-
-				for ( size_t begin = 0; begin <= list.size (); )
-				{
-					const auto	end = std::min ( list.find ( L',', begin ), list.size () );
-
-					if ( end > begin )
-						options.addons.push_back ( narrow ( list.substr ( begin, end - begin ) ) );
-					begin = end + 1;
-				}
+				options.addons = splitList ( argv[ ++i ] );
+			}
+			else if ( is ( argv[ i ], L"-effects" ) && i + 1 < argc )
+			{
+				options.hasEffectFiles = true;
+				options.effectFiles = splitList ( argv[ ++i ] );
 			}
 			else if ( is ( argv[ i ], L"-curated-key" ) && i + 2 < argc )
 			{
@@ -155,7 +170,8 @@ namespace
 		return names;
 	}
 
-	[[ nodiscard ]] std::string effectEntries ( const std::filesystem::path& shaders )
+	// The route's effects whose file is in shaders and, with -effects, named there
+	[[ nodiscard ]] std::string effectEntries ( const std::filesystem::path& shaders, const Options& options )
 	{
 		struct Technique
 		{
@@ -175,6 +191,9 @@ namespace
 			std::error_code	ec;
 
 			if ( ! std::filesystem::exists ( shaders / technique.file, ec ) )
+				continue;
+
+			if ( options.hasEffectFiles && ! std::ranges::any_of ( options.effectFiles, [ &technique ] ( const std::string& file ) { return _stricmp ( file.c_str (), technique.file ) == 0; } ) )
 				continue;
 
 			entries += ( entries.empty () ? "\t\t" : ",\n\t\t" );
@@ -222,32 +241,6 @@ std::filesystem::path reshade::ultra::seedTestHome ( const std::filesystem::path
 	const auto		user = options.work / L"user";
 	const auto		home = user / L"games" / homeName;
 	const auto		folder = exe.parent_path ();
-	const auto		shaders = folder / L"reshade-shaders" / L"Shaders";
-	std::error_code	ec;
-	const auto		addonFolder = std::filesystem::is_directory ( folder / L"ultragame", ec ) ? folder / L"ultragame" : folder;
-
-	auto	addons = options.addons;
-	if ( ! options.hasAddons )
-		addons = addonFiles ( addonFolder );
-
-	std::string	input;
-	if ( ! options.curatedKey.empty () )
-		input = ",\n\t\t\"INPUT\": {\n\t\t\t" + quoted ( options.curatedKey ) + ": [ " + std::to_string ( options.curatedVirtualKey ) + ", 0, 0, 0 ]\n\t\t}";
-
-	std::string	addonSection = "\t\t\"ADDON\": {\n";
-	if ( ! options.addonBuild.empty () )
-		addonSection += "\t\t\t\"AddonBuildPath\": " + quotedPath ( options.addonBuild ) + ",\n";
-	addonSection += "\t\t\t\"AddonPath\": " + quotedPath ( addonFolder ) + "\n\t\t}";
-
-	const auto	reshade =
-		"{\n\t\"schema\": 1,\n\t\"config\": {\n" + addonSection + ",\n"
-		"\t\t\"GENERAL\": {\n"
-		"\t\t\t\"EffectSearchPaths\": " + pathList ( shaders / L"**" ) + ",\n"
-		"\t\t\t\"TextureSearchPaths\": " + pathList ( shaders / L"**" ) + "\n\t\t}" + input + "\n\t},\n"
-		"\t\"addons\": " + stringList ( addons ) + ",\n"
-		"\t\"definitions\": {\n\t\t\"RESHADE_DEPTH_INPUT_IS_REVERSED\": \"0\"\n\t},\n"
-		"\t\"effects\": [\n" + ( options.hasNoEffects ? std::string () : effectEntries ( shaders ) ) + "\n\t],\n"
-		"\t\"effectFiles\": {\n\t\t\"ultraGame_debug.fx\": { \"values\": { \"DepthView\": 1, \"TargetsShow\": 1 }, \"definitions\": {} }\n\t}\n}\n";
 
 	const auto	index =
 		"{\n\t\"schema\": 1,\n\t\"exes\": {\n\t\t" + quoted ( lowerExePath ( exe ) ) + ": " + quoted ( homeName ) + "\n\t},\n"
@@ -260,15 +253,49 @@ std::filesystem::path reshade::ultra::seedTestHome ( const std::filesystem::path
 		+ hotkeyEntry ( "KeyEffects", 0 ) + ",\n" + hotkeyEntry ( "KeyReload", 0 ) + "\n\t}\n}\n";
 
 	// A bench's own settings.json, with every section, stays as it is
-	const auto	settingsFile = options.work / L"settings.json";
-	const auto	isSeedWanted = ! std::filesystem::exists ( settingsFile, ec );
+	const auto		settingsFile = options.work / L"settings.json";
+	std::error_code	ec;
+	const auto		isSeedWanted = ! std::filesystem::exists ( settingsFile, ec );
 
 	std::filesystem::create_directories ( options.work / L"cache", ec );
 
-	if ( ! writeFile ( home / L"reshade.json", reshade ) || ! writeFile ( user / L"installed.json", index ) || ( isSeedWanted && ! writeFile ( settingsFile, settings ) ) )
+	if ( ! writeFile ( user / L"installed.json", index ) || ( isSeedWanted && ! writeFile ( settingsFile, settings ) ) )
 		return {};
 
 	SetEnvironmentVariableW ( indexVariable, ( user / L"installed.json" ).c_str () );
 	SetEnvironmentVariableW ( shaderCacheVariable, ( options.work / L"cache" ).c_str () );
+
+	if ( ! options.payload.empty () )
+		SetEnvironmentVariableW ( payloadVariable, options.payload.c_str () );
+
+	// The payload folder comes from the index and the settings just written, as the DLL works it out
+	if ( findHome ( exe ).empty () )
+	{
+		tellDebugger ( "the index just written does not name the test application." );
+		return {};
+	}
+
+	const auto	payload = payloadFolder ();
+	const auto	effects = payload / L"ultragame";
+
+	auto	addons = options.addons;
+	if ( ! options.hasAddons )
+		addons = addonFiles ( payload / L"addons" );
+
+	std::string	input;
+	if ( ! options.curatedKey.empty () )
+		input = "\t\t\"INPUT\": {\n\t\t\t" + quoted ( options.curatedKey ) + ": [ " + std::to_string ( options.curatedVirtualKey ) + ", 0, 0, 0 ]\n\t\t}\n";
+
+	const auto	reshade =
+		"{\n\t\"schema\": 1,\n\t\"config\": {\n" + input + "\t},\n"
+		"\t\"addons\": " + stringList ( addons ) + ",\n"
+		+ ( options.installedEffects.empty () ? std::string () : "\t\"installedEffects\": " + stringList ( options.installedEffects ) + ",\n" ) +
+		"\t\"definitions\": {\n\t\t\"RESHADE_DEPTH_INPUT_IS_REVERSED\": \"0\"\n\t},\n"
+		"\t\"effects\": [\n" + ( options.hasNoEffects ? std::string () : effectEntries ( effects, options ) ) + "\n\t],\n"
+		"\t\"effectFiles\": {\n\t\t\"ultraGame_debug.fx\": { \"values\": { \"DepthView\": 1, \"TargetsShow\": 1 }, \"definitions\": {} }\n\t}\n}\n";
+
+	if ( ! writeFile ( home / L"reshade.json", reshade ) )
+		return {};
+
 	return options.work;
 }

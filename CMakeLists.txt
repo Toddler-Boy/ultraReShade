@@ -286,6 +286,8 @@ set(RESHADE_SOURCE
   source/ultra_log.hpp
   source/ultra_main_log.cpp
   source/ultra_main_log.hpp
+  source/ultra_ngx_start.cpp
+  source/ultra_ngx_start.hpp
   source/ultra_process_exit.cpp
   source/ultra_process_exit.hpp
   source/ultra_resource_ids.cpp

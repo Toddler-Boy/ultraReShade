@@ -46,8 +46,12 @@ namespace reshade::ultra
 		EffectLayer	route;
 		EffectLayer	user;
 		Definitions	definitions;	// reshade.json's, for every effect
+		std::vector<std::string>	installed;	// reshade.json's installedEffects: payload effect files the player installed for this game
 
 		[[ nodiscard ]] bool isRouteFile ( const std::string& file ) const;
+
+		// The payload effect files a game lists: the route's own and the installed ones, from reshade.json alone
+		[[ nodiscard ]] std::vector<std::string> namedFiles () const;
 
 		// The route's for a route file, else the user's; null when the file has none
 		[[ nodiscard ]] const EffectFileSettings* fileSettings ( const std::string& file ) const;

@@ -4,6 +4,7 @@
  */
 
 #include <algorithm>
+#include <mutex>
 #include <string>
 
 #include <Windows.h>
@@ -15,6 +16,7 @@
 #include "ultra_json.hpp"
 
 extern std::filesystem::path g_reshade_base_path;
+extern std::filesystem::path g_target_executable_path;
 
 //-----------------------------------------------------------------------------
 
@@ -56,6 +58,42 @@ namespace
 		std::string	key ( static_cast<size_t> ( std::max ( bytes, 0 ) ), '\0' );
 		WideCharToMultiByte ( CP_UTF8, 0, lower.c_str (), static_cast<int> ( lower.size () ), key.data (), bytes, nullptr, nullptr );
 		return key;
+	}
+
+	[[ nodiscard ]] std::vector<std::filesystem::path> payloadEffectFolders ()
+	{
+		const auto&	payload = reshade::ultra::payloadFolder ();
+		return { payload / L"ultragame", payload / L"present" / L"reshade-shaders" / L"Shaders", payload / L"shaders" };
+	}
+
+	// A file directly in one of them; found files are resolved paths, so the folders are resolved too
+	[[ nodiscard ]] bool isInPayloadEffectFolder ( const std::filesystem::path& file )
+	{
+		std::error_code	error;
+		const auto		folder = std::filesystem::weakly_canonical ( file.parent_path (), error );
+
+		return std::ranges::any_of ( payloadEffectFolders (), [ &folder ] ( const std::filesystem::path& payload )
+		{
+			std::error_code	ignored;
+			return _wcsicmp ( std::filesystem::weakly_canonical ( payload, ignored ).c_str (), folder.c_str () ) == 0;
+		} );
+	}
+
+	// A folder a variable names, absolute and without a closing separator; empty when it names none
+	[[ nodiscard ]] std::filesystem::path folderOf ( const wchar_t* variable )
+	{
+		const auto	value = environmentValue ( variable );
+
+		if ( value.empty () )
+			return {};
+
+		std::error_code	error;
+		auto			folder = std::filesystem::absolute ( std::filesystem::path ( value ), error ).lexically_normal ();
+
+		if ( ! folder.has_filename () )
+			folder = folder.parent_path ();
+
+		return folder;
 	}
 
 	void tellDebugger ( const std::wstring& text )
@@ -178,6 +216,112 @@ const std::filesystem::path& reshade::ultra::sourceFolder ()
 }
 //-----------------------------------------------------------------------------
 
+const std::filesystem::path& reshade::ultra::payloadFolder ()
+{
+	static const auto	folder = []
+	{
+		if ( auto named = folderOf ( payloadVariable ); ! named.empty () )
+			return named;
+
+		return ! sourceFolder ().empty () ? sourceFolder () / L"Builds" / L"vs" / L"live" : indexFolder.parent_path () / L"payload";
+	} ();
+
+	return folder;
+}
+//-----------------------------------------------------------------------------
+
+const std::filesystem::path& reshade::ultra::nvidiaFolder ()
+{
+	static const auto	folder = []
+	{
+		auto	named = folderOf ( nvidiaVariable );
+		return ! named.empty () ? named : indexFolder.parent_path () / L"nvidia";
+	} ();
+
+	return folder;
+}
+//-----------------------------------------------------------------------------
+
+std::filesystem::path reshade::ultra::copiesFolder ()
+{
+	return g_reshade_base_path / L"loaded";
+}
+//-----------------------------------------------------------------------------
+
+bool reshade::ultra::makeCopiesFolder ()
+{
+	const auto		folder = copiesFolder ();
+	std::error_code	error;
+	std::filesystem::create_directories ( folder, error );
+
+	if ( ! std::filesystem::is_directory ( folder, error ) )
+	{
+		static std::once_flag	isLogged;
+		std::call_once ( isLogged, [ &folder ] { reshade::log::message ( reshade::log::level::error, "The folder for add-on copies, '%s', could not be made.", folder.u8string ().c_str () ); } );
+		return false;
+	}
+
+	return true;
+}
+//-----------------------------------------------------------------------------
+
+std::vector<std::filesystem::path> reshade::ultra::effectSearchPaths ()
+{
+	auto	paths = payloadEffectFolders ();
+	paths.push_back ( g_target_executable_path.parent_path () / L"reshade-shaders" / L"Shaders" );
+	return paths;
+}
+//-----------------------------------------------------------------------------
+
+std::vector<std::filesystem::path> reshade::ultra::textureSearchPaths ()
+{
+	const auto&	payload = payloadFolder ();
+	return { payload / L"ultragame", payload / L"textures", g_target_executable_path.parent_path () / L"reshade-shaders" / L"Textures" };
+}
+//-----------------------------------------------------------------------------
+
+bool reshade::ultra::isEffectListed ( const std::filesystem::path& file, const std::vector<std::string>& named )
+{
+	if ( ! isInPayloadEffectFolder ( file ) )
+		return true;
+
+	const auto	name = file.filename ().native ();
+	return std::ranges::any_of ( named, [ &name ] ( const std::string& entry ) { return _wcsicmp ( std::filesystem::u8path ( entry ).c_str (), name.c_str () ) == 0; } );
+}
+//-----------------------------------------------------------------------------
+
+std::vector<std::filesystem::path> reshade::ultra::listedEffects ( const std::vector<std::filesystem::path>& found, const std::vector<std::string>& named )
+{
+	std::vector<std::filesystem::path>	payloadFiles;
+
+	for ( const auto& file : found )
+		if ( isInPayloadEffectFolder ( file ) && isEffectListed ( file, named ) )
+			payloadFiles.push_back ( file );
+
+	std::vector<std::filesystem::path>	listed;
+
+	for ( const auto& file : found )
+	{
+		if ( ! isInPayloadEffectFolder ( file ) )
+		{
+			const auto	same = std::ranges::find_if ( payloadFiles, [ &file ] ( const std::filesystem::path& ours ) { return _wcsicmp ( ours.filename ().c_str (), file.filename ().c_str () ) == 0; } );
+
+			if ( same != payloadFiles.end () )
+			{
+				reshade::log::message ( reshade::log::level::warning, "Effect '%s' has the name of ultraGame's '%s': ultraGame's is the one used.", file.u8string ().c_str (), same->u8string ().c_str () );
+				continue;
+			}
+		}
+		else if ( ! isEffectListed ( file, named ) )
+			continue;
+
+		listed.push_back ( file );
+	}
+
+	return listed;
+}
+//-----------------------------------------------------------------------------
+
 const std::string& reshade::ultra::gameTitle ()
 {
 	return title;
@@ -189,4 +333,6 @@ void reshade::ultra::logHome ()
 	reshade::log::message ( reshade::log::level::info, "Home '%s': '%s' with '%s' on top (changes go into the latter), hotkeys from '%s'.",
 							g_reshade_base_path.u8string ().c_str (), curatedSettingsPath ().filename ().u8string ().c_str (),
 							userSettingsPath ().filename ().u8string ().c_str (), appSettingsPath ().u8string ().c_str () );
+	reshade::log::message ( reshade::log::level::info, "Payload folder '%s', NVIDIA folder '%s', add-on copies in '%s'.",
+							payloadFolder ().u8string ().c_str (), nvidiaFolder ().u8string ().c_str (), copiesFolder ().u8string ().c_str () );
 }

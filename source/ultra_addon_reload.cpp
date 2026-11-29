@@ -21,13 +21,12 @@
 
 #include "addon_manager.hpp"
 #include "dll_log.hpp"
-#include "ini_file.hpp"
 #include "ultra_addon_reload.hpp"
 #include "ultra_effect_reload.hpp"
 #include "ultra_file_watch.hpp"
+#include "ultra_home.hpp"
 
 extern HMODULE g_module_handle;
-extern std::filesystem::path g_reshade_base_path;
 
 std::atomic<uint32_t> reshade::ultra::eventGate = 0;
 bool reshade::ultra::isAddonReloadEnabled = false;
@@ -99,7 +98,6 @@ namespace
 	{
 		std::filesystem::path	file;
 		std::filesystem::path	loadedCopy;
-		std::filesystem::path	folder;				// where its copies go: the add-on folder it was found in
 		HMODULE					module = nullptr;
 		FILETIME				loadedTime {};		// file's write time when the copy was made
 		bool					isChanged = false;	// the file watch reported a change since
@@ -107,7 +105,6 @@ namespace
 	};
 
 	std::vector<WatchedAddon>				watched;			// the presenting thread's, after loading
-	std::filesystem::path					buildFolder;		// [ADDON] AddonBuildPath, set before loading
 	size_t									copyNumber = 0;
 	size_t									reloadCount = 0;
 	std::atomic_bool						isReloadRequested = false;
@@ -336,19 +333,24 @@ namespace
 	}
 
 	//-------------------------------------------------------------------------
-	// The publish marker: a publish writes "publishing" into the build folder first and removes it last. Meanwhile nothing
+	// The publish marker: a publish writes "publishing" into the payload folder first and removes it last. Meanwhile nothing
 	// reloads and no exclusive call runs; its removal has every add-on's file checked, so the set changes as one, whichever
-	// changes the file watch delivered when. Only needed while add-ons and what they load must come from one build
+	// changes the file watch delivered when. Add-ons and what they load must come from one publish
 
 	constexpr wchar_t	publishingMarker[] = L"publishing";
 
 	bool	isPublishing = false;		// the presenting thread's, as the file watch's delivery
 
+	[[ nodiscard ]] std::filesystem::path publishingMarkerFile ()
+	{
+		return reshade::ultra::payloadFolder () / publishingMarker;
+	}
+
 	void onPublishingChanged ( const char*, api::file_change change, const char* )
 	{
 		isPublishing = change != api::file_change::deleted;
-		reshade::log::message ( reshade::log::level::info, isPublishing ? "A publish of the add-on build folder started: nothing reloads until it is complete."
-																		: "The publish of the add-on build folder is complete." );
+		reshade::log::message ( reshade::log::level::info, isPublishing ? "A publish into the payload folder started: nothing reloads until it is complete."
+																		: "The publish into the payload folder is complete." );
 		if ( ! isPublishing )
 			for ( auto& addon : watched )
 				addon.isChanged = true;
@@ -356,7 +358,7 @@ namespace
 
 	void followPublishing ()
 	{
-		const auto	marker = buildFolder / publishingMarker;
+		const auto	marker = publishingMarkerFile ();
 		isPublishing = GetFileAttributesW ( marker.c_str () ) != INVALID_FILE_ATTRIBUTES;
 
 		if ( ! reshade::ultra::watchFile ( marker, onPublishingChanged ) )
@@ -365,8 +367,7 @@ namespace
 
 	void stopFollowingPublishing ()
 	{
-		if ( ! buildFolder.empty () )
-			reshade::ultra::unwatchFile ( buildFolder / publishingMarker, onPublishingChanged );
+		reshade::ultra::unwatchFile ( publishingMarkerFile (), onPublishingChanged );
 	}
 	//-------------------------------------------------------------------------
 
@@ -412,7 +413,7 @@ namespace
 	[[ nodiscard ]] HMODULE loadAddon ( WatchedAddon& addon )
 	{
 		addon.loadedTime = writeTime ( addon.file );
-		addon.loadedCopy = reshade::ultra::addonLoadPath ( addon.file, addon.folder );
+		addon.loadedCopy = reshade::ultra::addonLoadPath ( addon.file );
 
 		if ( addon.loadedCopy.empty () )
 			return nullptr;
@@ -637,27 +638,29 @@ bool reshade::ultra::isInAddonEvent ()
 }
 //-----------------------------------------------------------------------------
 
-void reshade::ultra::startAddonReload ( const std::filesystem::path& addonFolder )
+bool reshade::ultra::startAddonReload ()
 {
-	isAddonReloadEnabled = true;
-	eventGate.fetch_or ( gateReloadEnabled );
-	log::message ( log::level::info, "Add-ons reload when their file changes, effects when theirs do." );
-
-	// Copies of processes that ended go; another running process of the same folder keeps its own
+	const auto		addons = payloadFolder () / L"addons";
 	std::error_code	error;
 
-	for ( const auto& entry : std::filesystem::directory_iterator ( addonFolder, std::filesystem::directory_options::skip_permission_denied, error ) )
+	if ( ! std::filesystem::is_directory ( addons, error ) )
+	{
+		log::message ( log::level::error, "No add-on loads and nothing reloads: '%s' is not a folder.", addons.u8string ().c_str () );
+		return false;
+	}
+
+	isAddonReloadEnabled = true;
+	eventGate.fetch_or ( gateReloadEnabled );
+	log::message ( log::level::info, "Add-ons load from '%s' and reload when their file changes, effects when theirs do.", addons.u8string ().c_str () );
+
+	// Copies of processes that ended go; another running process of the same home keeps its own
+	for ( const auto& entry : std::filesystem::directory_iterator ( copiesFolder (), std::filesystem::directory_options::skip_permission_denied, error ) )
 		if ( entry.path ().extension ().native ().starts_with ( copyMarker ) && ! isCopyOfRunningProcess ( entry.path () ) )
 			DeleteFileW ( entry.path ().c_str () );
 
-	if ( std::filesystem::path build; global_config ().get ( "ADDON", "AddonBuildPath", build ) && ! build.empty () )
-	{
-		buildFolder = g_reshade_base_path / build;
-		log::message ( log::level::info, "Add-ons with a file of their name in '%s' load from that file.", buildFolder.u8string ().c_str () );
-		followPublishing ();
-	}
-
+	followPublishing ();
 	trackObjects ( true );
+	return true;
 }
 //-----------------------------------------------------------------------------
 
@@ -684,20 +687,6 @@ void reshade::ultra::stopAddonReload ()
 }
 //-----------------------------------------------------------------------------
 
-std::filesystem::path reshade::ultra::addonSource ( const std::filesystem::path& found )
-{
-	if ( buildFolder.empty () )
-		return found;
-
-	auto	built = buildFolder / found.filename ();
-	if ( std::error_code error; ! std::filesystem::is_regular_file ( built, error ) )
-		return found;
-
-	log::message ( log::level::info, "Add-on '%s' loads from '%s'.", found.u8string ().c_str (), built.u8string ().c_str () );
-	return built;
-}
-//-----------------------------------------------------------------------------
-
 std::filesystem::path reshade::ultra::addonSourceOf ( HMODULE module )
 {
 	const auto	it = std::ranges::find ( watched, module, &WatchedAddon::module );
@@ -705,14 +694,16 @@ std::filesystem::path reshade::ultra::addonSourceOf ( HMODULE module )
 }
 //-----------------------------------------------------------------------------
 
-// name.addon64 loads as name.loaded<process id>-<n> in the add-on folder: the add-on still finds the files next to it, files it
-// names after itself keep their name (name.log), and several processes of one folder never want the same copy
-std::filesystem::path reshade::ultra::addonLoadPath ( const std::filesystem::path& file, const std::filesystem::path& folder )
+// name.addon64 loads as name.loaded<process id>-<n> in the copies folder: several processes of one home never want the same copy
+std::filesystem::path reshade::ultra::addonLoadPath ( const std::filesystem::path& file )
 {
-	if ( ! isAddonReloadEnabled )
-		return file;
+	if ( ! makeCopiesFolder () )
+	{
+		log::message ( log::level::error, "Add-on '%s' is not loaded: there is no folder for its copy.", file.u8string ().c_str () );
+		return {};
+	}
 
-	auto	copy = folder / file.filename ();
+	auto	copy = copiesFolder () / file.filename ();
 	copy.replace_extension ( copyMarker + std::to_wstring ( GetCurrentProcessId () ) + L"-" + std::to_wstring ( ++copyNumber ) );
 
 	if ( ! CopyFileW ( file.c_str (), copy.c_str (), FALSE ) )
@@ -738,7 +729,7 @@ void reshade::ultra::watchAddon ( HMODULE module, const std::filesystem::path& f
 	if ( ! watchFile ( file, onAddonFileChanged ) )
 		log::message ( log::level::error, "Add-on '%s' can't reload: its file is not watched.", file.u8string ().c_str () );
 
-	watched.push_back ( { file, loadedCopy, loadedCopy.parent_path (), module, writeTime ( file ) } );
+	watched.push_back ( { file, loadedCopy, module, writeTime ( file ) } );
 }
 //-----------------------------------------------------------------------------
 

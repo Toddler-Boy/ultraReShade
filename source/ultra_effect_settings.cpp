@@ -194,6 +194,17 @@ bool reshade::ultra::EffectSettings::isRouteFile ( const std::string& file ) con
 }
 //-----------------------------------------------------------------------------
 
+std::vector<std::string> reshade::ultra::EffectSettings::namedFiles () const
+{
+	auto	files = installed;
+
+	for ( const auto& entry : route.effects )
+		files.push_back ( entry.file );
+
+	return files;
+}
+//-----------------------------------------------------------------------------
+
 const reshade::ultra::EffectFileSettings* reshade::ultra::EffectSettings::fileSettings ( const std::string& file ) const
 {
 	const auto&	files = isRouteFile ( file ) ? route.files : user.files;
@@ -207,6 +218,17 @@ reshade::ultra::EffectSettings reshade::ultra::readEffectSettings ( const ini_fi
 	EffectSettings	settings;
 	settings.route = readLayer ( home, false );
 	settings.user = readLayer ( home, true );
+	const auto	installedFiles = home.curated_member ( "installedEffects" );
+
+	if ( installedFiles != nullptr && ReShadeJsonGetType ( installedFiles ) != Type::array )
+		log::message ( log::level::error, "'%s': installedEffects is no array, no payload effect is installed.", curatedSettingsPath ().u8string ().c_str () );
+
+	for ( size_t i = 0, count = ReShadeJsonGetSize ( installedFiles ); i < count; ++i )
+		if ( const auto name = textOf ( ReShadeJsonAt ( installedFiles, i, nullptr ) ); name.has_value () && ! name->empty () )
+			settings.installed.push_back ( *name );
+		else
+			log::message ( log::level::error, "'%s': installedEffects entry %zu is no file name, it is left out.", curatedSettingsPath ().u8string ().c_str (), i );
+
 	settings.definitions = readDefinitions ( home.curated_member ( "definitions" ), curatedSettingsPath ().u8string ().c_str (), "definitions" );
 	return settings;
 }

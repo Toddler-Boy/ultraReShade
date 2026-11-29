@@ -21,6 +21,7 @@
 #include "ultra_addon_reload.hpp"
 #include "ultra_effect_reload.hpp"
 #include "ultra_file_watch.hpp"
+#include "ultra_home.hpp"
 
 extern std::filesystem::path g_reshade_base_path;
 extern bool resolve_path ( std::filesystem::path& path, std::error_code& ec, const std::filesystem::path& base );
@@ -256,8 +257,13 @@ void reshade::runtime::ultra_reload_changed_effects ()
 	std::error_code		error;
 
 	// A changed .fx recompiles its own effect; any other change all of them, since an effect may include any .fxh of the search paths
+	const auto	named = _effect_settings.namedFiles ();
+
 	for ( const auto& file : changed )
 	{
+		if ( file.extension () != L".fxh" && ! ultra::isEffectListed ( file, named ) )
+			continue;
+
 		const auto	it = std::ranges::find_if ( _effects, [ &file ] ( const effect& effect ) { return isSamePath ( effect.source_file, file ); } );
 
 		if ( file.extension () == L".fxh" || it == _effects.end () || ! std::filesystem::exists ( file, error ) )

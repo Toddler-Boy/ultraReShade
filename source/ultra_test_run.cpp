@@ -324,11 +324,12 @@ reshade::ultra::TestOptions reshade::ultra::parseTestOptions ()
 		}
 
 		if ( isOption ( arg, L"-dlss-sl-track" ) || isOption ( arg, L"-dlss-resize" ) || isOption ( arg, L"-dlss-no-reset" ) || isOption ( arg, L"-dlss-keep-compute" )
-			 || isOption ( arg, L"-dlss-game-exit" ) || isOption ( arg, L"-dlss-fg" ) )
+			 || isOption ( arg, L"-dlss-game-exit" ) || isOption ( arg, L"-dlss-fg" ) || isOption ( arg, L"-dlss-rr" ) )
 		{
 			auto&	flag = isOption ( arg, L"-dlss-sl-track" ) ? options.dlss.isListStateTracked : isOption ( arg, L"-dlss-resize" ) ? options.dlss.isResizedAtSwitch
 						   : isOption ( arg, L"-dlss-no-reset" ) ? options.dlss.isResetSkipped : isOption ( arg, L"-dlss-game-exit" ) ? options.dlss.isGameExit
-						   : isOption ( arg, L"-dlss-fg" ) ? options.dlss.isFrameGenerated : options.dlss.reliesOnCompute;
+						   : isOption ( arg, L"-dlss-fg" ) ? options.dlss.isFrameGenerated : isOption ( arg, L"-dlss-rr" ) ? options.dlss.isRayReconstruction
+						   : options.dlss.reliesOnCompute;
 			flag = true;
 			continue;
 		}
@@ -958,7 +959,7 @@ bool reshade::ultra::printTestUsage ()
 		"\n"
 		"Run       -work-dir <dir> (needed: the run's index, home and cache)  -owner <name>  -show  -frames <n>  -cold-cache\n"
 		"Keys      -key-at <frame> <virtual key>[+<virtual key>...]  (keyboard messages to the window: down in that frame, up two frames later; 36 is Home)\n"
-		"Home      -addons <name,name,...>  -addon-build <folder>  -curated-key <name> <virtual key>  -no-effects  (the run's own home: add-on order, [ADDON] AddonBuildPath, a curated [INPUT] key)\n"
+		"Home      -addons <name,name,...>  -payload <folder>  -effects <file.fx,...>  -installed <file.fx,...>  -curated-key <name> <virtual key>  -no-effects  (the run's own home: add-on order, the payload folder add-ons, effects and textures load from, the route's effect files, a curated [INPUT] key)\n"
 		"Scene     -api dx11|dx12  -scene cube|head  -size <w>x<h>  -fov <degrees>  -env <file.hdr>  -sss on|off  -jitter on|off\n"
 		"Load      -draws <n> <scale>  (D3D11: the model n more times a frame at scale times its size, no depth test)\n"
 		"HDR       -hdr off|scrgb|pq  -paper-white <nits>  -peak <nits>\n"
@@ -975,6 +976,8 @@ bool reshade::ultra::printTestUsage ()
 		"DLSS      -dlss <frames per mode>  -dlss-warmup <ms>  (D3D12, 64-bit: a game with DLSS Super Resolution and mode switches, checking itself)\n"
 		"          -dlss-streamline <folder>  -dlss-tags now|evaluate|present  -dlss-sl-track  -dlss-resize  -dlss-no-reset  -dlss-keep-compute\n"
 		"          -dlss-new-images <n>  -dlss-pipelines <n>  -dlss-reload <n>  -dlss-game-exit  -dlss-fg  -dlss-fg-remake <n>\n"
+		"          -dlss-rr  (without -dlss-streamline: Ray Reconstruction in place of Super Resolution, its picture stated as HDR)\n"
+		"          -validation  (D3D12's debug layer; with -dlss its errors go to the log as \"dlss bench: D3D12: ...\")\n"
 		"Json      -json-tests  (the add-on API's json functions; the run ends when they are done)\n"
 		"\n"
 		"Exit codes: 0 fine, 1 bad command line, 2 ReShade never presented, 3 capture missing, 4 the log has errors, 5 a -dlss check failed.\n";

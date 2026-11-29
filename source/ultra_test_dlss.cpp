@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <d3d12sdklayers.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -557,7 +558,10 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 	// As Ghost of Tsushima creates its DLSS: auto-exposure, sharpening, inverted depth, low-resolution vectors, not HDR
 	constexpr int			dlssCreateFlags = 0x6A;
+	// As Star Wars Outlaws creates its Ray Reconstruction: HDR, sharpening, inverted depth, low-resolution vectors
+	constexpr int			rrCreateFlags = 0x2B;
 	constexpr DXGI_FORMAT	depthFormat = DXGI_FORMAT_R32G8X24_TYPELESS;
+	constexpr size_t		maxDebugLines = 40;		// of D3D12's debug layer in a run's log
 
 	enum class Quality { performance, balanced, quality, ultraPerformance, dlaa };
 
@@ -812,7 +816,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	class NgxPath final : public DlssPath
 	{
 	public:
-		explicit NgxPath ( const std::filesystem::path& dataPath ) : dataPath ( dataPath ) {}
+		NgxPath ( const std::filesystem::path& dataPath, bool isRayReconstruction ) : dataPath ( dataPath ), isRayReconstruction ( isRayReconstruction ) {}
 
 		bool start ( ID3D12Device* d, UINT displayWidth, UINT displayHeight, std::vector<Mode>& modes, std::string& why ) override
 		{
@@ -837,7 +841,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			{
 				int	needsDriver = 0;
 				capabilities->Get ( NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver, &needsDriver );
-				why = format ( "Super Resolution is not available (needs a newer driver: %d; is nvngx_dlss.dll beside the exe?)", needsDriver );
+				why = format ( "Super Resolution is not available (needs a newer driver: %d; is nvngx_dlss.dll in the NVIDIA folder?)", needsDriver );
 				return false;
 			}
 
@@ -881,9 +885,16 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			parameters->Set ( NVSDK_NGX_Parameter_OutWidth, e.displayWidth );
 			parameters->Set ( NVSDK_NGX_Parameter_OutHeight, e.displayHeight );
 			parameters->Set ( NVSDK_NGX_Parameter_PerfQualityValue, int ( qualityOf ( m.quality ) ) );
-			parameters->Set ( NVSDK_NGX_Parameter_DLSS_Feature_Create_Flags, dlssCreateFlags );
+			parameters->Set ( NVSDK_NGX_Parameter_DLSS_Feature_Create_Flags, isRayReconstruction ? rrCreateFlags : dlssCreateFlags );
 			parameters->Set ( NVSDK_NGX_Parameter_DLSS_Enable_Output_Subrects, 0 );
-			const auto	r = NVSDK_NGX_D3D12_CreateFeature ( e.list, NVSDK_NGX_Feature_SuperSampling, parameters, &feature );
+			if ( isRayReconstruction )
+			{
+				// The unified denoiser, roughness in the normals' alpha, the depth buffer as it is
+				parameters->Set ( "DLSS.Denoise.Mode", 1 );
+				parameters->Set ( "DLSS.Roughness.Mode", 1 );
+				parameters->Set ( "DLSS.Use.HW.Depth", 1 );
+			}
+			const auto	r = NVSDK_NGX_D3D12_CreateFeature ( e.list, isRayReconstruction ? NVSDK_NGX_Feature_RayReconstruction : NVSDK_NGX_Feature_SuperSampling, parameters, &feature );
 			if ( NVSDK_NGX_SUCCEED ( r ) && feature != nullptr )
 				return true;
 
@@ -909,6 +920,14 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			parameters->Set ( NVSDK_NGX_Parameter_DLSS_Pre_Exposure, 1.0f );
 			parameters->Set ( NVSDK_NGX_Parameter_DLSS_Exposure_Scale, 1.0f );
 			parameters->Set ( NVSDK_NGX_Parameter_FrameTimeDeltaInMsec, 1000.0f / framesPerSecond );
+			if ( isRayReconstruction )
+			{
+				// The scene has no G-buffer: its colour stands in for the albedos and the normals
+				for ( const auto* key : { "DLSS.Input.DiffuseAlbedo", "DLSS.Input.SpecularAlbedo", NVSDK_NGX_Parameter_GBuffer_Normals } )
+					parameters->Set ( key, e.colour );
+				parameters->Set ( "WorldToViewMatrix", static_cast<void*> ( const_cast<float*> ( e.view.data () ) ) );
+				parameters->Set ( "ViewToClipMatrix", static_cast<void*> ( const_cast<float*> ( e.viewToClip.data () ) ) );
+			}
 
 			const auto	r = NVSDK_NGX_D3D12_EvaluateFeature ( e.list, feature, parameters );
 			if ( NVSDK_NGX_SUCCEED ( r ) )
@@ -964,6 +983,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		NVSDK_NGX_Parameter*	parameters = nullptr;
 		NVSDK_NGX_Handle*		feature = nullptr;
 		bool					isStarted = false;
+		bool					isRayReconstruction = false;
 	};
 
 #if ULTRA_TEST_STREAMLINE
@@ -1402,6 +1422,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		[[ nodiscard ]] bool resizeSwapchain ();
 		[[ nodiscard ]] bool makePipelines ();
 		void reportTimes ();
+		void logDebugLayer ();
 
 		ID3D12Device*								device;
 		ID3D12CommandQueue*							queue;
@@ -1433,6 +1454,8 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		ComPtr<ID3D12CommandAllocator>				allocators[ slotCount ];
 		ComPtr<ID3D12GraphicsCommandList>			list;
 		ComPtr<ID3D12Fence>							fence;
+		ComPtr<ID3D12InfoQueue>						debugMessages;		// -validation: the debug layer's, null without it
+		size_t										debugLines = 0;
 		HANDLE										fenceEvent = nullptr;
 		UINT64										nextFenceValue = 1;
 		UINT64										slotFence[ slotCount ] {};
@@ -1589,6 +1612,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			return false;
 		}
 
+		(void) device->QueryInterface ( IID_PPV_ARGS ( &debugMessages ) );
 		displayWidth = chainDesc.Width;
 		displayHeight = chainDesc.Height;
 		backBufferFormat = chainDesc.Format;
@@ -1816,7 +1840,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			dlss = std::make_unique<StreamlinePath> ( settings );
 		else
 #endif
-			dlss = std::make_unique<NgxPath> ( dataPath );
+			dlss = std::make_unique<NgxPath> ( dataPath, settings.isRayReconstruction );
 
 		std::string	why;
 		if ( ! dlss->start ( device, displayWidth, displayHeight, modes, why ) )
@@ -2241,9 +2265,9 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			list->ResourceBarrier ( UINT ( std::size ( b ) ), b );
 		}
 
-		if ( FAILED ( list->Close () ) )
+		if ( const auto closed = list->Close (); FAILED ( closed ) )
 		{
-			noteOnce ( CheckId::presented, false, format ( "the frame's command list did not close (frame %zu)", frame ) );
+			noteOnce ( CheckId::presented, false, format ( "the frame's command list did not close (0x%08X at frame %zu)", unsigned ( closed ), frame ) );
 			return false;
 		}
 
@@ -2457,6 +2481,27 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		}
 	}
 
+	// The errors D3D12's debug layer named since the last call, a line of the log each
+	void Bench::logDebugLayer ()
+	{
+		if ( debugMessages == nullptr )
+			return;
+
+		const auto	count = debugMessages->GetNumStoredMessages ();
+		for ( UINT64 i = 0; i < count && debugLines < maxDebugLines; ++i )
+		{
+			SIZE_T	size = 0;
+			debugMessages->GetMessage ( i, nullptr, &size );
+			std::vector<uint8_t>	bytes ( size );
+			auto* const				message = reinterpret_cast<D3D12_MESSAGE*> ( bytes.data () );
+			if ( size == 0 || FAILED ( debugMessages->GetMessage ( i, message, &size ) ) || message->Severity > D3D12_MESSAGE_SEVERITY_ERROR )
+				continue;
+			++debugLines;
+			reshade::log::message ( reshade::log::level::info, "dlss bench: D3D12: frame %zu: %s", frame, message->pDescription );
+		}
+		debugMessages->ClearStoredMessages ();
+	}
+
 	// -dlss-resize: the swap chain resized to the size it has, as Ghost of Tsushima does at a mode switch
 	bool Bench::resizeSwapchain ()
 	{
@@ -2500,6 +2545,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		size_t	count = 0;
 
 		reportTimes ();
+
 		reshade::log::message ( reshade::log::level::info, "dlss bench: frames shown as the unprocessed input (by design while DLSS or NR get ready): %zu%s%s", unprocessedFrames,
 								unprocessedFrames > 0 ? ", the first at " : "", firstUnprocessed.c_str () );
 
@@ -2644,7 +2690,9 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 					areImagesFresh = true;
 				}
 
-				if ( ! recordFrame () )
+				const auto	isRecorded = recordFrame ();
+				logDebugLayer ();
+				if ( ! isRecorded )
 					break;
 				++frame;
 				++frameInMode;
@@ -2660,6 +2708,15 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			}
 			noteOnce ( CheckId::sequenceDone, isDone, format ( "expected %zu modes of %zu frames, it ended in mode %zu at frame %zu", modes.size (), settings.framesPerMode, mode + 1, frame ) );
 			noteOnce ( CheckId::deviceKept, device->GetDeviceRemovedReason () == S_OK, format ( "expected S_OK at the end, got 0x%08X", unsigned ( device->GetDeviceRemovedReason () ) ) );
+		}
+
+		for ( const auto* name : { L"nvngx_dlss.dll", L"nvngx_dlssnr.dll" } )
+		{
+			wchar_t		path[ MAX_PATH ] = {};
+			const auto	module = GetModuleHandleW ( name );
+			const auto	isKnown = module != nullptr && GetModuleFileNameW ( module, path, MAX_PATH ) > 0;
+			reshade::log::message ( reshade::log::level::info, "dlss bench: module %s: %s", std::filesystem::path ( name ).u8string ().c_str (),
+									isKnown ? std::filesystem::path ( path ).u8string ().c_str () : "not loaded" );
 		}
 
 		if ( dlss != nullptr )

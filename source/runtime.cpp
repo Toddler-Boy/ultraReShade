@@ -287,8 +287,8 @@ reshade::runtime::runtime(api::swapchain *swapchain, api::command_queue *graphic
 	_last_frame_duration(std::chrono::milliseconds(1)),
 	_start_time(std::chrono::high_resolution_clock::now()),
 	_last_present_time(_start_time),
-	_effect_search_paths({ L".\\" }),
-	_texture_search_paths({ L".\\" }),
+	_effect_search_paths(ultra::effectSearchPaths()),
+	_texture_search_paths(ultra::textureSearchPaths()),
 	_screenshot_path(L".\\")
 {
 	assert(swapchain != nullptr && graphics_queue != nullptr);
@@ -929,10 +929,8 @@ void reshade::runtime::load_config()
 	config_get("GENERAL", "NoDebugInfo", _no_debug_info);
 	config_get("GENERAL", "NoReloadOnInit", _no_reload_on_init);
 
-	config_get("GENERAL", "EffectSearchPaths", _effect_search_paths);
 	config_get("GENERAL", "PerformanceMode", _performance_mode);
 	config_get("GENERAL", "PreprocessorDefinitions", _global_preprocessor_definitions);
-	config_get("GENERAL", "TextureSearchPaths", _texture_search_paths);
 
 	_screenshot_path_problem.clear();
 	_screenshot_path = screenshot_folder(config, _screenshot_path_problem);
@@ -948,9 +946,7 @@ void reshade::runtime::save_config() const
 	config.set("GENERAL", "NoDebugInfo", _no_debug_info);
 	config.set("GENERAL", "NoReloadOnInit", _no_reload_on_init);
 
-	config.set("GENERAL", "EffectSearchPaths", _effect_search_paths);
 	config.set("GENERAL", "PerformanceMode", _performance_mode);
-	config.set("GENERAL", "TextureSearchPaths", _texture_search_paths);
 
 #if RESHADE_GUI
 	save_config_gui(config);
@@ -3500,10 +3496,10 @@ void reshade::runtime::reorder_techniques(std::vector<size_t> &&technique_indice
 void reshade::runtime::load_effects()
 {
 	// Build a list of effect files by walking through the effect search paths
-	const std::vector<std::filesystem::path> effect_files =
+	const std::vector<std::filesystem::path> found_files =
 		find_files(_effect_search_paths, { L".fx", L".addonfx" });
 
-	if (effect_files.empty())
+	if (found_files.empty())
 		return; // No effect files found, so nothing more to do
 
 	// Have to be initialized at this point or else the threads spawned below will immediately exit without reducing the remaining effects count
@@ -3515,6 +3511,12 @@ void reshade::runtime::load_effects()
 	const size_t offset = _effects.size();
 	_effects.resize(offset + effect_files.size());
 	_reload_remaining_effects = effect_files.size();
+
+	const std::vector<std::filesystem::path> effect_files = ultra::listedEffects(found_files, _effect_settings.namedFiles());
+	log::message(log::level::info, "%zu of the %zu effect files in the search folders are listed.", effect_files.size(), found_files.size());
+
+	if (effect_files.empty())
+		return;
 
 	// Now that we have a list of files, load them in parallel
 	// Split workload into batches instead of launching a thread for every file to avoid launch overhead and stutters due to too many threads being in flight
