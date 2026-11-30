@@ -385,7 +385,7 @@ namespace
 		const auto	desc = device->get_resource_desc ( buffer );
 		void*		data = nullptr;
 
-		if ( desc.heap != api::memory_heap::cpu_to_gpu || ! device->map_buffer_region ( buffer, 0, UINT64_MAX, api::map_access::read_only, &data ) || data == nullptr )
+		if ( desc.heap != api::memory_heap::upload || ! device->map_buffer_region ( buffer, 0, UINT64_MAX, api::map_access::read_only, &data ) || data == nullptr )
 			return;
 
 		const std::unique_lock	lock ( state.lock );
