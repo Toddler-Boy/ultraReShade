@@ -134,14 +134,13 @@ namespace ultra::ui
 		const char*	tooltip = nullptr;
 	};
 
-	// UI_Header.cpp: cover, title, a row of chips under it when there are any, and two status lines, a third under them when
-	// lines[ 2 ] is set; coverHeight tall, without a cover only as tall as its text
+	// UI_Header.cpp: the banner picture, title, a row of chips under it when there are any, and two status lines, a third under them
+	// when lines[ 2 ] is set; coverHeight tall, without a banner only as tall as its text
 	struct HeaderInfo
 	{
 		const char*		title = nullptr;
-		const Texture*	titleImage = nullptr;	// a mask (UI_Image.h) headerTitleHeight () tall; drawn instead of title
 		std::span<const Chip>	chips;
-		const Texture*	cover = nullptr;
+		const Texture*	banner = nullptr;
 		const char*		lines[ 3 ] {};
 		ImU32			lineColors[ 3 ] { theme::shade ( theme::shades::body ), theme::shade ( theme::shades::muted ), theme::shade ( theme::shades::muted ) };
 	};

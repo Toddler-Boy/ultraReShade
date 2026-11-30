@@ -81,34 +81,25 @@ namespace ultra::ui
 		const auto	chipsH = info.chips.empty () ? 0.0f : theme::px ( theme::heights::row ) + gap;
 		const auto	lineCount = info.lines[ 2 ] != nullptr ? 3 : 2;
 		const auto	textH = titleH + gap + chipsH + lineH * float ( lineCount );
-		const auto	hasCover = info.cover != nullptr && info.cover->valid ();
+		const auto	hasBanner = info.banner != nullptr && info.banner->valid ();
 
-		// Without a cover the text block stands alone at the left
+		// Without a banner the text block stands alone at the left
 		auto	x = pos.x;
 		auto	height = textH;
 
-		if ( hasCover )
+		if ( hasBanner )
 		{
-			const auto	coverW = theme::px ( theme::parts::coverWidth );
 			height = theme::px ( theme::parts::coverHeight );
-			dl->AddImageRounded ( info.cover->ref (), pos, ImVec2 ( pos.x + coverW, pos.y + height ), ImVec2 ( 0.0f, 0.0f ), ImVec2 ( 1.0f, 1.0f ),
+			const auto	bannerW = height * float ( info.banner->width ) / float ( info.banner->height );
+			dl->AddImageRounded ( info.banner->ref (), pos, ImVec2 ( pos.x + bannerW, pos.y + height ), ImVec2 ( 0.0f, 0.0f ), ImVec2 ( 1.0f, 1.0f ),
 								  draw::color ( IM_COL32_WHITE ), theme::px ( theme::radius::little ) );
-			x += coverW + theme::px ( theme::spacing::xl );
+			x += bannerW + theme::px ( theme::spacing::xl );
 		}
 
-		// Title and status lines as one block, centred on the cover
+		// Title and status lines as one block, centred on the banner
 		auto	y = pos.y + ( height - textH ) * 0.5f;
 
-		// The image at its own pixel size when it was shrunk to the line, else stretched to it
-		if ( info.titleImage != nullptr )
-		{
-			const auto&		t = *info.titleImage;
-			const auto		k = titleH / float ( t.height );
-			const ImVec2	at ( std::round ( x ), std::round ( y ) );
-			dl->AddImage ( t.ref (), at, ImVec2 ( at.x + float ( t.width ) * k, at.y + titleH ), ImVec2 ( 0.0f, 0.0f ), ImVec2 ( 1.0f, 1.0f ),
-						   draw::color ( theme::colors::text ) );
-		}
-		else if ( info.title != nullptr )
+		if ( info.title != nullptr )
 			font::draw ( dl, ImVec2 ( x, y ), font::Face::semibold, titleSize, draw::color ( theme::colors::text ), info.title );
 		y += titleH + gap;
 
@@ -137,9 +128,8 @@ namespace ultra::ui
 
 		HeaderInfo	h;
 		h.title = info.title;
-		h.titleImage = static_cast<const Texture*> ( info.titleImage );
 		h.chips = list;
-		h.cover = static_cast<const Texture*> ( info.cover );
+		h.banner = static_cast<const Texture*> ( info.banner );
 		for ( size_t i = 0; i < 3; ++i )
 		{
 			h.lines[ i ] = info.lines[ i ];

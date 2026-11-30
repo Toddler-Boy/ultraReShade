@@ -97,15 +97,14 @@ typedef struct ReShadeUiChip
 	const char*	tooltip;
 } ReShadeUiChip;
 
-// Cover, title, a row of chips under it when there are any, and two status lines, a third under them when lines[ 2 ] is set; a
-// texture is what image () or mask () gave
+// The banner picture, title, a row of chips under it when there are any, and two status lines, a third under them when lines[ 2 ] is
+// set; banner is what image () gave, drawn as tall as the header's cover box and as wide as its own shape makes it, none = no picture
 typedef struct ReShadeUiHeader
 {
 	const char*				title;
-	const void*				titleImage;		// a mask, headerTitleHeight () tall; drawn instead of title
 	const ReShadeUiChip*	chips;
 	uint32_t				chipCount;
-	const void*				cover;
+	const void*				banner;
 	const char*				lines[ 3 ];
 	uint32_t				lineColors[ 3 ];
 } ReShadeUiHeader;
@@ -333,7 +332,7 @@ typedef struct ReShadeWidgetTable
 } ReShadeWidgetTable;
 
 // What the layout is made of: the sizes of the three structs a page is made of
-#define RESHADE_UI_SPEC_LAYOUT	( ( uint32_t ) sizeof ( ReShadeUiItem ) * 65599u + ( uint32_t ) sizeof ( ReShadeUiSection ) * 31u + ( uint32_t ) sizeof ( ReShadeUiPage ) )
+#define RESHADE_UI_SPEC_LAYOUT	( ( uint32_t ) sizeof ( ReShadeUiItem ) * 65599u + ( uint32_t ) sizeof ( ReShadeUiSection ) * 31u + ( uint32_t ) sizeof ( ReShadeUiPage ) + ( uint32_t ) sizeof ( ReShadeUiHeader ) * 8191u )
 
 // The table, or null where its size is less than bytes (the DLL is older than the caller)
 typedef const ReShadeWidgetTable* ( *ReShadeGetWidgetTableFn ) ( uint32_t bytes );
