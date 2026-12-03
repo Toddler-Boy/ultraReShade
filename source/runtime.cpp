@@ -901,7 +901,7 @@ static std::filesystem::path screenshot_folder(const reshade::ini_file &config, 
 	const std::wstring name = folder_name_of(std::filesystem::u8path(reshade::ultra::gameTitle()).wstring());
 	if (name.empty())
 	{
-		problem = "the game has no title in ultraGame's index for its screenshot sub-folder";
+		problem = "the game has no title in its game.json for its screenshot sub-folder";
 		return {};
 	}
 	return folder / name;

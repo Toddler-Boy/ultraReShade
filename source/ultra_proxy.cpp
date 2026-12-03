@@ -78,9 +78,9 @@ __asm__ (
 namespace
 {
 #ifdef _WIN64
-	constexpr wchar_t	reshadeFile[] = L"\\ultraGame\\payload\\reshade\\ReShade64.dll";
+	constexpr wchar_t	reshadeFile[] = L"\\ultraGame\\runtime\\payload\\reshade\\ReShade64.dll";
 #else
-	constexpr wchar_t	reshadeFile[] = L"\\ultraGame\\payload\\reshade\\ReShade32.dll";
+	constexpr wchar_t	reshadeFile[] = L"\\ultraGame\\runtime\\payload\\reshade\\ReShade32.dll";
 #endif
 	constexpr wchar_t	systemNames[][ 13 ] = { L"d3d9.dll", L"d3d11.dll", L"d3d12.dll", L"dxgi.dll", L"opengl32.dll", L"dinput8.dll" };
 

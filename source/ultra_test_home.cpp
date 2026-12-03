@@ -238,13 +238,15 @@ std::filesystem::path reshade::ultra::seedTestHome ( const std::filesystem::path
 		return {};
 	}
 
-	const auto		user = options.work / L"user";
-	const auto		home = user / L"games" / homeName;
+	const auto		app = options.work / L"app";
+	const auto		home = options.work / L"games" / homeName;
 	const auto		folder = exe.parent_path ();
 
-	const auto	index =
-		"{\n\t\"schema\": 1,\n\t\"exes\": {\n\t\t" + quoted ( lowerExePath ( exe ) ) + ": " + quoted ( homeName ) + "\n\t},\n"
-		"\t\"games\": {\n\t\t" + quoted ( homeName ) + ": { \"title\": \"ReShade Test App\", \"folder\": " + quotedPath ( folder ) + ", \"name\": \"reshadeTestApp\" }\n\t}\n}\n";
+	const auto	index = "{\n\t\"schema\": 1,\n\t\"exes\": {\n\t\t" + quoted ( lowerExePath ( exe ) ) + ": " + quoted ( homeName ) + "\n\t}\n}\n";
+
+	const auto	record =
+		"{\n\t\"schema\": 1,\n\t\"install\": { \"title\": \"ReShade Test App\", \"folder\": " + quotedPath ( folder ) + ", \"name\": \"reshadeTestApp\", \"exes\": [ "
+		+ quoted ( lowerExePath ( exe ) ) + " ] }\n}\n";
 
 	const auto	settings =
 		"{\n\t\"screenshots\": {\n\t\t\"folder\": " + quotedPath ( options.work / L"screenshots" ) + ",\n\t\t\"perGameFolderEnabled\": true\n\t},\n"
@@ -259,10 +261,10 @@ std::filesystem::path reshade::ultra::seedTestHome ( const std::filesystem::path
 
 	std::filesystem::create_directories ( options.work / L"cache", ec );
 
-	if ( ! writeFile ( user / L"installed.json", index ) || ( isSeedWanted && ! writeFile ( settingsFile, settings ) ) )
+	if ( ! writeFile ( app / L"installed.json", index ) || ! writeFile ( home / L"game.json", record ) || ( isSeedWanted && ! writeFile ( settingsFile, settings ) ) )
 		return {};
 
-	SetEnvironmentVariableW ( indexVariable, ( user / L"installed.json" ).c_str () );
+	SetEnvironmentVariableW ( indexVariable, ( app / L"installed.json" ).c_str () );
 	SetEnvironmentVariableW ( shaderCacheVariable, ( options.work / L"cache" ).c_str () );
 
 	if ( ! options.payload.empty () )

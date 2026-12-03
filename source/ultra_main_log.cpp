@@ -18,7 +18,6 @@
 #include "ultra_version.hpp"
 
 extern HMODULE g_module_handle;
-extern std::filesystem::path g_reshade_base_path;
 
 //-----------------------------------------------------------------------------
 
@@ -29,7 +28,7 @@ namespace
 
 	std::atomic<ultralog::Id>	mainLogId = ultralog::none;
 
-	// The home's log folder is the base path; one handle tag keeps another API's numbers from passing for a log
+	// One handle tag keeps another API's numbers from passing for a log
 	constexpr uint64_t	handleTag = uint64_t ( 0x4C4F4721 ) << 32;
 
 	[[ nodiscard ]] uint64_t toHandle ( ultralog::Id id )
@@ -61,11 +60,11 @@ namespace
 
 bool reshade::ultra::openMainLog ()
 {
-	const auto	opened = ultralog::open ( g_reshade_base_path, mainLogName, mainLogMaxBytes, buildText () );
+	const auto	opened = ultralog::open ( reshade::ultra::logsFolder (), mainLogName, mainLogMaxBytes, buildText () );
 	mainLogId = opened.id;
 
 	if ( opened.status == ultralog::OpenStatus::fileFailed )
-		log::message ( log::level::error, "Opening '%s' failed with Windows error %d: its lines are not written.", ( g_reshade_base_path / L"reshade.log" ).u8string ().c_str (),
+		log::message ( log::level::error, "Opening '%s' failed with Windows error %d: its lines are not written.", reshade::ultra::logPath ().u8string ().c_str (),
 					   opened.error.value () );
 
 	return opened.status == ultralog::OpenStatus::opened;
@@ -112,7 +111,7 @@ uint64_t ReShadeLogOpen ( const char* name, uint64_t max_bytes, const char* buil
 
 	const auto	caller = _ReturnAddress ();
 	const auto	text = name != nullptr ? std::string_view ( name, strnlen ( name, ultralog::namesMax + 1 ) ) : std::string_view ();
-	const auto	opened = ultralog::open ( g_reshade_base_path, text, max_bytes, build != nullptr ? std::string_view ( build, strnlen ( build, 256 ) ) : std::string_view () );
+	const auto	opened = ultralog::open ( reshade::ultra::logsFolder (), text, max_bytes, build != nullptr ? std::string_view ( build, strnlen ( build, 256 ) ) : std::string_view () );
 
 	switch ( opened.status )
 	{

@@ -11,12 +11,12 @@
 
 //-----------------------------------------------------------------------------
 
-// A game's home, %APPDATA%\ultraGame\user\games\<folder>: ultraGame's index (user\installed.json) names it for each
+// A game's home, %APPDATA%\ultraGame\games\<folder>: ultraGame's index (app\installed.json) names it for each
 // installed exe, and ReShade runs only in a listed exe. The home is ReShade's base path: reshade.json (ultraGame's, never
-// written here), reshade-user.json (the user's changes, the only file ReShade writes) and reshade.log
+// written here), reshade-user.json (the user's changes, the only file ReShade writes), game.json (the title) and the logs folder
 namespace reshade::ultra
 {
-	// Names another index file (its folder takes the place of %APPDATA%\ultraGame\user); the test application sets it
+	// Names another index file (its folder's parent takes the place of %APPDATA%\ultraGame); the test application sets it
 	inline constexpr wchar_t	indexVariable[] = L"ULTRAGAME_INDEX";
 
 	// The exe's home from the index, empty when the exe is not listed. A plain file read, fit for DllMain; nothing is logged
@@ -26,9 +26,10 @@ namespace reshade::ultra
 	// Below need the home as the base path
 	[[ nodiscard ]] std::filesystem::path curatedSettingsPath ();
 	[[ nodiscard ]] std::filesystem::path userSettingsPath ();
+	[[ nodiscard ]] std::filesystem::path logsFolder ();
 	[[ nodiscard ]] std::filesystem::path logPath ();
 
-	// ultraGame's own settings (settings.json beside the user folder): its section hotkeys holds ReShade's [INPUT] keys,
+	// ultraGame's own settings (settings.json in %APPDATA%\ultraGame): its section hotkeys holds ReShade's [INPUT] keys,
 	// screenshots the screenshot folder
 	[[ nodiscard ]] std::filesystem::path appSettingsPath ();
 
@@ -43,7 +44,7 @@ namespace reshade::ultra
 	[[ nodiscard ]] const std::filesystem::path& sourceFolder ();
 
 	// The folders every game shares, worked out here alone (after findHome). The payload folder holds what games load (reshade\, addons\, ultragame\,
-	// present\, shaders\, textures\): payload beside the index's parent. NVIDIA's DLLs: a variable's folder, else nvidia beside the index's parent.
+	// present\, shaders\, textures\): runtime\payload in %APPDATA%\ultraGame. NVIDIA's DLLs: a variable's folder, else runtime\nvidia there.
 	// The variable is for a test, as ULTRAGAME_INDEX
 	inline constexpr wchar_t	nvidiaVariable[] = L"ULTRAGAME_NVIDIA";
 	[[ nodiscard ]] const std::filesystem::path& payloadFolder ();
@@ -66,7 +67,7 @@ namespace reshade::ultra
 	[[ nodiscard ]] std::vector<std::filesystem::path> listedEffects ( const std::vector<std::filesystem::path>& found, const std::vector<std::string>& named );
 	[[ nodiscard ]] bool isEffectListed ( const std::filesystem::path& file, const std::vector<std::string>& named );
 
-	// The game's shown title from its index entry (UTF-8), empty when the entry has none
+	// The game's shown title from its game.json (UTF-8), empty when it has none
 	[[ nodiscard ]] const std::string& gameTitle ();
 
 	// Once the log is open: where the home and its files are

@@ -22,8 +22,8 @@ extern std::filesystem::path g_target_executable_path;
 
 namespace
 {
-	// The index's folder (%APPDATA%\ultraGame\user): homes are in its games folder, ultraGame's settings beside it
-	std::filesystem::path	indexFolder;
+	// %APPDATA%\ultraGame: the index is in its app folder, the homes in its games folder, ultraGame's settings, the payload and NVIDIA's DLLs below it
+	std::filesystem::path	rootFolder;
 	std::string				title;
 	std::filesystem::path	payloadOverride;
 	bool					isPayloadWorkedOut = false;
@@ -42,7 +42,7 @@ namespace
 			return std::filesystem::path ( std::move ( other ) );
 
 		const auto	appData = environmentValue ( L"APPDATA" );
-		return appData.empty () ? std::filesystem::path () : std::filesystem::path ( appData ) / L"ultraGame" / L"user" / L"installed.json";
+		return appData.empty () ? std::filesystem::path () : std::filesystem::path ( appData ) / L"ultraGame" / L"app" / L"installed.json";
 	}
 
 	// As the index writes them: lower case, backslashes
@@ -136,14 +136,18 @@ std::filesystem::path reshade::ultra::findHome ( const std::filesystem::path& ex
 		return {};
 	}
 
-	const std::string	homeName ( folder, length );
-	const char*			text = nullptr;
+	rootFolder = index.parent_path ().parent_path ();
 
-	if ( ReShadeJsonGetString ( ReShadeJsonFind ( ReShadeJsonFind ( ReShadeJsonFind ( root.get (), "games" ), homeName.c_str () ), "title" ), &text, &length ) )
+	const auto	home = rootFolder / L"games" / std::filesystem::u8path ( std::string ( folder, length ) );
+
+	json::error	recordError;
+	const auto	record = readJsonFile ( home / L"game.json", recordError );
+	const char*	text = nullptr;
+
+	if ( record != nullptr && ReShadeJsonGetString ( ReShadeJsonFind ( ReShadeJsonFind ( record.get (), "install" ), "title" ), &text, &length ) )
 		title.assign ( text, length );
 
-	indexFolder = index.parent_path ();
-	return indexFolder / L"games" / std::filesystem::u8path ( homeName );
+	return home;
 }
 //-----------------------------------------------------------------------------
 
@@ -159,15 +163,21 @@ std::filesystem::path reshade::ultra::userSettingsPath ()
 }
 //-----------------------------------------------------------------------------
 
+std::filesystem::path reshade::ultra::logsFolder ()
+{
+	return g_reshade_base_path / L"logs";
+}
+//-----------------------------------------------------------------------------
+
 std::filesystem::path reshade::ultra::logPath ()
 {
-	return g_reshade_base_path / L"reshade.log";
+	return logsFolder () / L"reshade.log";
 }
 //-----------------------------------------------------------------------------
 
 std::filesystem::path reshade::ultra::appSettingsPath ()
 {
-	return indexFolder.parent_path () / L"settings.json";
+	return rootFolder / L"settings.json";
 }
 //-----------------------------------------------------------------------------
 
@@ -238,7 +248,7 @@ const std::filesystem::path& reshade::ultra::payloadFolder ()
 	static const auto	folder = []
 	{
 		isPayloadWorkedOut = true;
-		return ! payloadOverride.empty () ? payloadOverride : indexFolder.parent_path () / L"payload";
+		return ! payloadOverride.empty () ? payloadOverride : rootFolder / L"runtime" / L"payload";
 	} ();
 
 	return folder;
@@ -250,7 +260,7 @@ const std::filesystem::path& reshade::ultra::nvidiaFolder ()
 	static const auto	folder = []
 	{
 		auto	named = folderOf ( nvidiaVariable );
-		return ! named.empty () ? named : indexFolder.parent_path () / L"nvidia";
+		return ! named.empty () ? named : rootFolder / L"runtime" / L"nvidia";
 	} ();
 
 	return folder;
