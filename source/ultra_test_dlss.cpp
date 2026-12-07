@@ -1835,6 +1835,9 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		modes = { { Quality::performance, "Performance" }, { Quality::quality, "Quality" }, { Quality::performance, "Performance" },
 				  { Quality::balanced, "Balanced" }, { Quality::ultraPerformance, "Ultra Performance" }, { Quality::dlaa, "DLAA" } };
 
+		if ( settings.isSingleMode )
+			modes.resize ( 1 );
+
 #if ULTRA_TEST_STREAMLINE
 		if ( ! settings.streamlineFolder.empty () )
 			dlss = std::make_unique<StreamlinePath> ( settings );

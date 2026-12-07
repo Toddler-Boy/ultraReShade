@@ -27,6 +27,7 @@ namespace reshade::ultra
 	{
 		size_t					framesPerMode = 0;		// -dlss <frames>: frames per DLSS mode; 0: off
 		size_t					warmupMs = 3000;		// -dlss-warmup <ms>: the first mode lasts at least this long, as NR starts in the background
+		bool					isSingleMode = false;	// -dlss-no-switches: the first mode for the whole run
 		std::filesystem::path	streamlineFolder;		// -dlss-streamline <folder>: DLSS through that folder's sl.interposer.dll and plugins
 		TestDlssTags			tags = TestDlssTags::untilPresent;
 		bool					isListStateTracked = false;	// -dlss-sl-track: Streamline restores the list's state after its evaluate

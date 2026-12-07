@@ -324,12 +324,12 @@ reshade::ultra::TestOptions reshade::ultra::parseTestOptions ()
 		}
 
 		if ( isOption ( arg, L"-dlss-sl-track" ) || isOption ( arg, L"-dlss-resize" ) || isOption ( arg, L"-dlss-no-reset" ) || isOption ( arg, L"-dlss-keep-compute" )
-			 || isOption ( arg, L"-dlss-game-exit" ) || isOption ( arg, L"-dlss-fg" ) || isOption ( arg, L"-dlss-rr" ) )
+			 || isOption ( arg, L"-dlss-game-exit" ) || isOption ( arg, L"-dlss-fg" ) || isOption ( arg, L"-dlss-rr" ) || isOption ( arg, L"-dlss-no-switches" ) )
 		{
 			auto&	flag = isOption ( arg, L"-dlss-sl-track" ) ? options.dlss.isListStateTracked : isOption ( arg, L"-dlss-resize" ) ? options.dlss.isResizedAtSwitch
 						   : isOption ( arg, L"-dlss-no-reset" ) ? options.dlss.isResetSkipped : isOption ( arg, L"-dlss-game-exit" ) ? options.dlss.isGameExit
 						   : isOption ( arg, L"-dlss-fg" ) ? options.dlss.isFrameGenerated : isOption ( arg, L"-dlss-rr" ) ? options.dlss.isRayReconstruction
-						   : options.dlss.reliesOnCompute;
+						   : isOption ( arg, L"-dlss-no-switches" ) ? options.dlss.isSingleMode : options.dlss.reliesOnCompute;
 			flag = true;
 			continue;
 		}
@@ -983,6 +983,7 @@ bool reshade::ultra::printTestUsage ()
 		"Log       -log-frames  -log-addons  -log-stress <lines> <threads>  -check-named-logs  -crash-at <frame>  -handled-faults <n>\n"
 		"Exit      -exit-handler <ms>  (an exit event handler that shows another thread alive, then sleeps ms)  -terminate-at <frame>\n"
 		"DLSS      -dlss <frames per mode>  -dlss-warmup <ms>  (D3D12, 64-bit: a game with DLSS Super Resolution and mode switches, checking itself)\n"
+		"          -dlss-no-switches  (the first mode, Performance, for the whole run)\n"
 		"          -dlss-streamline <folder>  -dlss-tags now|evaluate|present  -dlss-sl-track  -dlss-resize  -dlss-no-reset  -dlss-keep-compute\n"
 		"          -dlss-new-images <n>  -dlss-pipelines <n>  -dlss-reload <n>  -dlss-game-exit  -dlss-fg  -dlss-fg-remake <n>\n"
 		"          -dlss-rr  (without -dlss-streamline: Ray Reconstruction in place of Super Resolution, its picture stated as HDR)\n"
