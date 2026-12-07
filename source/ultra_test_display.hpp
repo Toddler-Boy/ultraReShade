@@ -19,6 +19,20 @@
 // crash, closing the window) leaves fullscreen first
 namespace reshade::ultra
 {
+	// The window has the foreground for as long as this lives; the window that had it before gets it back
+	class TestForeground
+	{
+	public:
+		explicit TestForeground ( HWND window );
+		~TestForeground ();
+
+		TestForeground ( const TestForeground& ) = delete;
+		TestForeground& operator= ( const TestForeground& ) = delete;
+
+	private:
+		HWND	previous;
+	};
+
 	class TestDisplay
 	{
 	public:
@@ -40,7 +54,7 @@ namespace reshade::ultra
 		IDXGISwapChain*		swapchain;
 		HWND				window;
 		RECT				windowedRect {};
-		HWND				previousForeground = nullptr;	// gets the foreground back after fullscreen
+		std::optional<TestForeground>	foreground;		// while fullscreen
 	};
 
 	// For the window's close message

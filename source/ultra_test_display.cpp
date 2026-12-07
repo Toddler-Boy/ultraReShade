@@ -113,6 +113,26 @@ namespace
 }
 //-----------------------------------------------------------------------------
 
+// Windows hands the foreground over only from the thread that has it
+reshade::ultra::TestForeground::TestForeground ( HWND window ) : previous ( GetForegroundWindow () )
+{
+	const auto	foregroundThread = GetWindowThreadProcessId ( previous, nullptr );
+	AttachThreadInput ( GetCurrentThreadId (), foregroundThread, TRUE );
+
+	if ( ! SetForegroundWindow ( window ) )
+		reshade::log::message ( reshade::log::level::error, "Test application: the window did not get the foreground." );
+
+	AttachThreadInput ( GetCurrentThreadId (), foregroundThread, FALSE );
+}
+//-----------------------------------------------------------------------------
+
+reshade::ultra::TestForeground::~TestForeground ()
+{
+	if ( IsWindow ( previous ) )
+		SetForegroundWindow ( previous );
+}
+//-----------------------------------------------------------------------------
+
 reshade::ultra::TestDisplay::TestDisplay ( IDXGISwapChain* swapchain, HWND window ) : swapchain ( swapchain ), window ( window )
 {
 	MONITORINFOEXW	info {};
@@ -139,9 +159,6 @@ reshade::ultra::TestDisplay::~TestDisplay ()
 		leave ();
 		(void) checkMode ( swapchain, "after the run" );
 	}
-
-	if ( IsWindow ( previousForeground ) )
-		SetForegroundWindow ( previousForeground );
 }
 //-----------------------------------------------------------------------------
 
@@ -209,12 +226,8 @@ std::optional<SIZE> reshade::ultra::TestDisplay::enterFullscreen ()
 	(void) checkMode ( swapchain, "before fullscreen" );
 	GetWindowRect ( window, &windowedRect );
 
-	// Exclusive fullscreen needs the foreground, which Windows only hands over from the thread that has it
-	previousForeground = GetForegroundWindow ();
-	const auto	foregroundThread = GetWindowThreadProcessId ( previousForeground, nullptr );
-	AttachThreadInput ( GetCurrentThreadId (), foregroundThread, TRUE );
-	SetForegroundWindow ( window );
-	AttachThreadInput ( GetCurrentThreadId (), foregroundThread, FALSE );
+	// Exclusive fullscreen needs the foreground
+	foreground.emplace ( window );
 
 	if ( FAILED ( swapchain->ResizeTarget ( &*mode ) ) )
 	{
@@ -252,8 +265,7 @@ SIZE reshade::ultra::TestDisplay::leaveFullscreen ()
 		SetWindowPos ( window, nullptr, windowedRect.left, windowedRect.top, windowedRect.right - windowedRect.left, windowedRect.bottom - windowedRect.top,
 					   SWP_NOZORDER | SWP_NOACTIVATE );
 
-	if ( IsWindow ( previousForeground ) )
-		SetForegroundWindow ( std::exchange ( previousForeground, nullptr ) );
+	foreground.reset ();
 
 	RECT	client {};
 	GetClientRect ( window, &client );

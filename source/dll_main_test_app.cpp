@@ -191,6 +191,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 	if (options.isBackground)
 		SetWindowPos(window_handle, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
+	std::optional<reshade::ultra::TestForeground> foreground;
+	if (reshade::ultra::takesForeground(options))
+		foreground.emplace(window_handle);
+
 	// Avoid resize caused by 'ShowWindow' call
 	s_resize_w = 0;
 	s_resize_h = 0;
@@ -1032,6 +1036,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 		msg.wParam = EXIT_FAILURE;
 		break;
 	}
+
+	foreground.reset();
 
 	const int exit_code = check.exitCode(static_cast<int>(msg.wParam));
 	if (exit_code == EXIT_SUCCESS && !work_dir.empty())

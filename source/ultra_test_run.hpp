@@ -88,6 +88,9 @@ namespace reshade::ultra
 
 	[[ nodiscard ]] TestOptions parseTestOptions ();
 
+	// Frame Generation pauses while the window is not in front: its runs take the foreground and are never background runs
+	[[ nodiscard ]] bool takesForeground ( const TestOptions& options );
+
 	// With no options, or -help: writes the options to the console the test app was started from and returns true
 	[[ nodiscard ]] bool printTestUsage ();
 

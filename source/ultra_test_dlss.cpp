@@ -2699,7 +2699,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			}
 
 			(void) finishFrames ( true );
-			// A measurement: Frame Generation may pause while the window is not in front, which a test run's never is
+			// A measurement: Frame Generation pauses while the window is not in front, and a click elsewhere takes that away
 			if ( settings.isFrameGenerated )
 			{
 				std::string	what;

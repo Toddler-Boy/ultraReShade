@@ -656,6 +656,9 @@ reshade::ultra::TestOptions reshade::ultra::parseTestOptions ()
 #endif
 	}
 
+	if ( takesForeground ( options ) )
+		options.isBackground = false;
+
 	// Fullscreen takes the foreground, which a background window never has
 	if ( options.isBackground && std::ranges::any_of ( options.switches, [] ( const TestSwitch& change ) { return change.kind == TestSwitchKind::fullscreen; } ) )
 	{
@@ -664,6 +667,12 @@ reshade::ultra::TestOptions reshade::ultra::parseTestOptions ()
 	}
 
 	return options;
+}
+//-----------------------------------------------------------------------------
+
+bool reshade::ultra::takesForeground ( const TestOptions& options )
+{
+	return options.dlss.isFrameGenerated;
 }
 //-----------------------------------------------------------------------------
 
@@ -954,7 +963,7 @@ bool reshade::ultra::printTestUsage ()
 
 	static constexpr char	usage[] =
 		"ReShade test application: a scene in a window, the whole ReShade runtime with its overlay and add-ons.\n"
-		"Runs stay behind every window and never take the focus; -show for a normal window.\n"
+		"Runs stay behind every window and never take the focus; -show for a normal window. A -dlss-fg run takes the foreground until it ends.\n"
 		"Agents and scripts run it through C:/dev/ultraGame/Tools/test-run.sh <owner> [--limit s] <options>.\n"
 		"\n"
 		"Run       -work-dir <dir> (needed: the run's index, home and cache)  -owner <name>  -show  -frames <n>  -cold-cache\n"
