@@ -20,6 +20,8 @@
 
 extern void register_addon_depth();
 extern void unregister_addon_depth();
+extern void register_addon_banners();
+extern void unregister_addon_banners();
 extern void register_addon_constant_buffers();
 extern void unregister_addon_constant_buffers();
 extern void track_constant_buffers(bool is_tracking);
@@ -204,6 +206,7 @@ void reshade::load_addons()
 		info.handle = g_module_handle;
 	}
 
+	register_addon_banners();
 	register_addon_constant_buffers();
 	register_addon_resource_ids();
 	register_addon_ui();
@@ -359,6 +362,7 @@ void reshade::unload_addons()
 #endif
 
 	unregister_addon_depth();
+	unregister_addon_banners();
 	unregister_addon_constant_buffers();
 	unregister_addon_resource_ids();
 	unregister_addon_ui();

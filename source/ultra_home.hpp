@@ -33,6 +33,9 @@ namespace reshade::ultra
 	// screenshots the screenshot folder
 	[[ nodiscard ]] std::filesystem::path appSettingsPath ();
 
+	// ultraGame's list of games (app\scan-cache.json in %APPDATA%\ultraGame): their folders, banner pictures and when each was played
+	[[ nodiscard ]] std::filesystem::path scanCachePath ();
+
 	// Developer mode (the development tools): development/enabled in ultraGame's settings.json, read once at the first call (after the
 	// home is found) and never again, so one value holds for the whole run. A file that is missing or does not read is off
 	[[ nodiscard ]] bool isDevelopmentOn ();

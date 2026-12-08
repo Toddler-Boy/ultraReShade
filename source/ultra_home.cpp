@@ -181,6 +181,12 @@ std::filesystem::path reshade::ultra::appSettingsPath ()
 }
 //-----------------------------------------------------------------------------
 
+std::filesystem::path reshade::ultra::scanCachePath ()
+{
+	return rootFolder / L"app" / L"scan-cache.json";
+}
+//-----------------------------------------------------------------------------
+
 bool reshade::ultra::isDevelopmentOn ()
 {
 	static const auto	isOn = []
