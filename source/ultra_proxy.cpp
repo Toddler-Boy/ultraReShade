@@ -17,7 +17,7 @@ constexpr size_t	proxyCount = 0
 ;
 #undef PROXY_EXPORT
 
-// The stubs (6 bytes each) and the resolvers (5 bytes each) are two blocks in export order; the slots are filled when the DLL starts
+// The stubs (6 bytes each) and the resolvers (5 bytes each) are two blocks in export order
 constexpr size_t	stubSize = 6;
 constexpr size_t	resolverSize = 5;
 
@@ -25,12 +25,17 @@ extern "C"
 {
 	extern const char	ProxyStub0[];
 	extern const char	ProxyStubEnd[];
-	extern const char	ProxyResolve0[];
+	extern const char	ProxyResolve0[ proxyCount * resolverSize ];
 	extern const char	ProxyResolveEnd[];
 	extern IMAGE_DOS_HEADER	__ImageBase;
 
-	// Where each export jumps: its resolver until its first call, then the system DLL's function
-	void*	ProxySlots[ proxyCount ];
+	// Where each export jumps: its resolver until its first call, then the system DLL's function. Part of the image, so an export
+	// works before ProxyMain has run
+#define PROXY_EXPORT( index ) const_cast<char*> ( ProxyResolve0 ) + index * resolverSize,
+	constinit void*	ProxySlots[ proxyCount ] = {
+#include "proxy_exports.inc"
+	};
+#undef PROXY_EXPORT
 }
 
 #ifdef _WIN64
@@ -86,6 +91,7 @@ namespace
 
 	constexpr size_t	pathMax = 520;
 	wchar_t				systemPath[ pathMax ];
+	bool				isSystemDllFound = false;
 	HMODULE				systemModule = nullptr;
 
 	// One line for the debugger, built without the CRT
@@ -158,8 +164,8 @@ namespace
 		return CompareStringOrdinal ( first, -1, second, -1, TRUE ) == CSTR_EQUAL;
 	}
 
-	// The slots start at their resolvers; false (and a line) when the blocks are not the sizes the arithmetic assumes
-	[[ nodiscard ]] bool fillSlots ()
+	// False (and a line) when the stub and resolver blocks are not the sizes the slots' arithmetic assumes
+	[[ nodiscard ]] bool isExportCodeAsBuilt ()
 	{
 		const auto	stubs = reinterpret_cast<uintptr_t> ( ProxyStubEnd ) - reinterpret_cast<uintptr_t> ( ProxyStub0 );
 		const auto	resolvers = reinterpret_cast<uintptr_t> ( ProxyResolveEnd ) - reinterpret_cast<uintptr_t> ( ProxyResolve0 );
@@ -170,15 +176,16 @@ namespace
 			return false;
 		}
 
-		for ( size_t i = 0; i < proxyCount; ++i )
-			ProxySlots[ i ] = const_cast<char*> ( ProxyResolve0 ) + i * resolverSize;
-
 		return true;
 	}
 
-	// The system DLL of this DLL's file name: its path from the system folder; false (and a line) when the name is no system DLL's the proxy knows, or this is the system DLL itself
+	// The system DLL of this DLL's file name: its path from the system folder, worked out once; false (and a line) when the name is no
+	// system DLL's the proxy knows, or this is the system DLL itself
 	[[ nodiscard ]] bool findSystemDll ( HMODULE self )
 	{
+		if ( isSystemDllFound )
+			return true;
+
 		wchar_t		selfPath[ pathMax ];
 		const auto	selfLength = GetModuleFileNameW ( self, selfPath, pathMax );
 
@@ -225,6 +232,7 @@ namespace
 			return false;
 		}
 
+		isSystemDllFound = true;
 		return true;
 	}
 
@@ -272,6 +280,38 @@ namespace
 
 		return nullptr;
 	}
+
+	void WINAPI takeOneValue ( int )
+	{
+	}
+
+	void WINAPI takeTwoValues ( int, int )
+	{
+	}
+
+	[[ nodiscard ]] bool isSameName ( const char* first, const char* second )
+	{
+		for ( ; *first != 0 && *first == *second; ++first, ++second )
+			;
+
+		return *first == *second;
+	}
+
+	// Windows' compatibility layer sets d3d9.dll's switches (res/exports.def) from inside a DLL load, when no DLL can be loaded, and
+	// sets them on the system DLL itself when that loads: the function that takes such a call's values and does nothing, else null
+	[[ nodiscard ]] void* switchAnswer ( const char* lookup )
+	{
+		const auto	ordinal = reinterpret_cast<uintptr_t> ( lookup );
+
+		if ( ordinal == 17 )
+			return reinterpret_cast<void*> ( &takeTwoValues );
+
+		if ( ordinal == 16 || ordinal == 18 || ordinal == 19 || ordinal == 22 || ordinal == 23
+			 || ( ordinal > 0xFFFF && isSameName ( lookup, "Direct3D9EnableMaximizedWindowedModeShim" ) ) )
+			return reinterpret_cast<void*> ( &takeOneValue );
+
+		return nullptr;
+	}
 }
 //-----------------------------------------------------------------------------
 
@@ -280,7 +320,7 @@ extern "C" BOOL WINAPI ProxyMain ( HINSTANCE module, DWORD reason, void* )
 	if ( reason != DLL_PROCESS_ATTACH )
 		return TRUE;
 
-	if ( ! fillSlots () )
+	if ( ! isExportCodeAsBuilt () )
 		return FALSE;
 
 	DisableThreadLibraryCalls ( module );
@@ -293,16 +333,28 @@ extern "C" BOOL WINAPI ProxyMain ( HINSTANCE module, DWORD reason, void* )
 }
 //-----------------------------------------------------------------------------
 
-// The first call of an export, from the common code with its resolver's return address: the system DLL's function for the slot, or the end of the process
+// The first call of an export, from the common code with its resolver's return address: the system DLL's function for the slot, a
+// switch's stand-in while the system DLL does not load, or the end of the process
 extern "C" void* ProxyResolveTarget ( const char* returnAddress )
 {
 	const auto	index = static_cast<size_t> ( returnAddress - ProxyResolve0 ) / resolverSize - 1;
+	const auto	lookup = exportLookup ( index );
 
-	if ( systemModule == nullptr )
+	if ( systemModule == nullptr && findSystemDll ( reinterpret_cast<HMODULE> ( &__ImageBase ) ) )
 		systemModule = LoadLibraryW ( systemPath );
 
-	const auto	lookup = exportLookup ( index );
-	const auto	target = systemModule != nullptr && lookup != nullptr ? GetProcAddress ( systemModule, lookup ) : nullptr;
+	if ( systemModule == nullptr )
+	{
+		const auto	error = GetLastError ();
+
+		if ( const auto answer = switchAnswer ( lookup ); answer != nullptr )
+			return answer;
+
+		Line ().append ( "'" ).append ( systemPath ).append ( "' does not load (error code " ).append ( error ).append ( "), the process ends." ).say ();
+		__fastfail ( FAST_FAIL_FATAL_APP_EXIT );
+	}
+
+	const auto	target = lookup != nullptr ? GetProcAddress ( systemModule, lookup ) : nullptr;
 
 	if ( target == nullptr )
 	{
@@ -313,7 +365,7 @@ extern "C" void* ProxyResolveTarget ( const char* returnAddress )
 		else
 			line.append ( "ordinal " ).append ( static_cast<unsigned> ( reinterpret_cast<uintptr_t> ( lookup ) ) );
 
-		line.append ( " is not in '" ).append ( systemPath ).append ( "' (or it does not load), the process ends." ).say ();
+		line.append ( " is not in '" ).append ( systemPath ).append ( "', the process ends." ).say ();
 		__fastfail ( FAST_FAIL_FATAL_APP_EXIT );
 	}
 
