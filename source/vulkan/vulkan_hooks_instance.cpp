@@ -5,10 +5,9 @@
 
 #include "vulkan_hooks.hpp"
 #include "dll_log.hpp"
-#ifdef RESHADE_TEST_APPLICATION
 #include "hook_manager.hpp"
-#endif
 #include "addon_manager.hpp"
+#include "ultra_d3d9_dxvk.hpp"
 #include "lockfree_linear_map.hpp"
 #include <cstring> // std::strncmp, std::strncpy
 #include <algorithm> // std::find_if
@@ -59,11 +58,13 @@ VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo *pCreateInfo, co
 	}
 #ifdef RESHADE_TEST_APPLICATION
 	else
+#else
+	else if (reshade::ultra::isVulkanHookedAtExports())
+#endif
 	{
 		trampoline = reshade::hooks::call(vkCreateInstance);
 		get_instance_proc_addr = reshade::hooks::call(vkGetInstanceProcAddr);
 	}
-#endif
 
 	if (trampoline == nullptr || get_instance_proc_addr == nullptr) // Unable to resolve next 'vkCreateInstance' function in the call chain
 		return VK_ERROR_INITIALIZATION_FAILED;

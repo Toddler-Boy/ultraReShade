@@ -265,6 +265,8 @@ set(RESHADE_SOURCE
   source/ultra_addon_reload.cpp
   source/ultra_addon_reload.hpp
   source/ultra_constant_buffers.cpp
+  source/ultra_d3d9_dxvk.cpp
+  source/ultra_d3d9_dxvk.hpp
   source/ultra_effect_cache.cpp
   source/ultra_effect_cache.hpp
   source/ultra_effect_reload.cpp

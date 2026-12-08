@@ -45,10 +45,11 @@ namespace reshade::ultra
 
 	// The folders every game shares, worked out here alone (after findHome). The payload folder holds what games load (reshade\, addons\, ultragame\,
 	// present\, shaders\, textures\): runtime\payload in %APPDATA%\ultraGame. NVIDIA's DLLs: a variable's folder, else runtime\nvidia there.
-	// The variable is for a test, as ULTRAGAME_INDEX
+	// The variable is for a test, as ULTRAGAME_INDEX. DXVK's DLLs (x32\, x64\): runtime\dxvk there
 	inline constexpr wchar_t	nvidiaVariable[] = L"ULTRAGAME_NVIDIA";
 	[[ nodiscard ]] const std::filesystem::path& payloadFolder ();
 	[[ nodiscard ]] const std::filesystem::path& nvidiaFolder ();
+	[[ nodiscard ]] std::filesystem::path dxvkFolder ();
 
 	// The test application's other payload folder; called before payloadFolder is first used
 	void setPayloadFolder ( const std::filesystem::path& folder );

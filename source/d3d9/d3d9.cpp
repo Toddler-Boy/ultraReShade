@@ -9,6 +9,7 @@
 #include "dll_log.hpp" // Include late to get 'hr_to_string' helper function
 #include "hook_manager.hpp"
 #include "addon_manager.hpp"
+#include "ultra_d3d9_dxvk.hpp"
 
 // These are defined in d3d9.h, but are used as function names below
 #undef IDirect3D9_CreateDevice
@@ -415,6 +416,13 @@ extern "C" IDirect3D9 *WINAPI Direct3DCreate9(UINT SDKVersion)
 	if (g_in_d3d9_runtime)
 		return trampoline(SDKVersion);
 
+	if (reshade::ultra::isDirect3D9OnDxvk())
+	{
+		reshade::log::message(reshade::log::level::info, "Redirecting Direct3DCreate9(SDKVersion = %#x) to DXVK ...", SDKVersion);
+
+		return reshade::ultra::createDirect3D9OnDxvk(SDKVersion);
+	}
+
 	reshade::log::message(reshade::log::level::info, "Redirecting Direct3DCreate9(SDKVersion = %#x) ...", SDKVersion);
 
 	assert(!g_in_dxgi_runtime);
@@ -441,6 +449,13 @@ extern "C"     HRESULT WINAPI Direct3DCreate9Ex(UINT SDKVersion, IDirect3D9Ex **
 
 	if (g_in_d3d9_runtime)
 		return trampoline(SDKVersion, ppD3D);
+
+	if (reshade::ultra::isDirect3D9OnDxvk())
+	{
+		reshade::log::message(reshade::log::level::info, "Redirecting Direct3DCreate9Ex(SDKVersion = %#x, ppD3D = %p) to DXVK ...", SDKVersion, ppD3D);
+
+		return reshade::ultra::createDirect3D9ExOnDxvk(SDKVersion, ppD3D);
+	}
 
 	reshade::log::message(reshade::log::level::info, "Redirecting Direct3DCreate9Ex(SDKVersion = %#x, ppD3D = %p) ...", SDKVersion, ppD3D);
 

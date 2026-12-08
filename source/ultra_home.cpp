@@ -267,6 +267,12 @@ const std::filesystem::path& reshade::ultra::nvidiaFolder ()
 }
 //-----------------------------------------------------------------------------
 
+std::filesystem::path reshade::ultra::dxvkFolder ()
+{
+	return rootFolder / L"runtime" / L"dxvk";
+}
+//-----------------------------------------------------------------------------
+
 std::filesystem::path reshade::ultra::copiesFolder ()
 {
 	return g_reshade_base_path / L"loaded";

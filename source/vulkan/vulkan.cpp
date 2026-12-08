@@ -5,9 +5,8 @@
 
 #include "vulkan_hooks.hpp"
 #include "vulkan_impl_device.hpp"
-#ifdef RESHADE_TEST_APPLICATION
 #include "hook_manager.hpp"
-#endif
+#include "ultra_d3d9_dxvk.hpp"
 #include "lockfree_linear_map.hpp"
 #include <cstring> // std::strcmp
 
@@ -255,6 +254,12 @@ PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *p
 #ifdef RESHADE_TEST_APPLICATION
 	static const auto trampoline = reshade::hooks::call(vkGetDeviceProcAddr);
 #else
+	if (reshade::ultra::isVulkanHookedAtExports())
+	{
+		static const auto next = reshade::hooks::call(vkGetDeviceProcAddr);
+		return next != nullptr ? next(device, pName) : nullptr;
+	}
+
 	if (device == VK_NULL_HANDLE)
 		return nullptr;
 
@@ -298,6 +303,13 @@ PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const c
 #ifdef RESHADE_TEST_APPLICATION
 	static const auto trampoline = reshade::hooks::call(vkGetInstanceProcAddr);
 #else
+	// Hooked at the export, a caller asks here for the functions that need no instance too
+	if (reshade::ultra::isVulkanHookedAtExports())
+	{
+		static const auto next = reshade::hooks::call(vkGetInstanceProcAddr);
+		return next != nullptr ? next(instance, pName) : nullptr;
+	}
+
 	if (instance == VK_NULL_HANDLE)
 		return nullptr;
 

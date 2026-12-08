@@ -9,10 +9,9 @@
 #include "vulkan_impl_swapchain.hpp"
 #include "vulkan_impl_type_convert.hpp"
 #include "dll_log.hpp"
-#ifdef RESHADE_TEST_APPLICATION
 #include "hook_manager.hpp"
-#endif
 #include "addon_manager.hpp"
+#include "ultra_d3d9_dxvk.hpp"
 #include "lockfree_linear_map.hpp"
 #include <cstring> // std::strcmp, std::strncmp
 #include <algorithm> // std::find_if, std::min
@@ -109,12 +108,14 @@ VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice physicalDevice, const VkDevi
 	}
 #ifdef RESHADE_TEST_APPLICATION
 	else
+#else
+	else if (reshade::ultra::isVulkanHookedAtExports())
+#endif
 	{
 		trampoline = reshade::hooks::call(vkCreateDevice);
 		get_device_proc_addr = reshade::hooks::call(vkGetDeviceProcAddr);
 		get_instance_proc_addr = reshade::hooks::call(vkGetInstanceProcAddr);
 	}
-#endif
 
 	if (trampoline == nullptr) // Unable to resolve next 'vkCreateDevice' function in the call chain
 		return VK_ERROR_INITIALIZATION_FAILED;
