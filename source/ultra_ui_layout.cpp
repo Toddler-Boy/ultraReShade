@@ -520,6 +520,18 @@ namespace ultra::ui
 			return storage.c_str ();
 		}
 
+		// Why a held section is held, in the muted colour after its title, which ends at x (past its info dot, if it has one)
+		void drawHeldNote ( float x, float top, bool hasDot, const char* reason )
+		{
+			if ( reason == nullptr || *reason == 0 )
+				return;
+
+			const auto	size = theme::px ( theme::text::body );
+			const auto	at = x + ( hasDot ? theme::px ( theme::spacing::xs + theme::icons::icon ) : 0.0f ) + theme::px ( theme::spacing::m );
+			font::draw ( ImGui::GetWindowDrawList (), ImVec2 ( at, font::centredTop ( font::Face::regular, size, top, theme::px ( theme::heights::row ) ) ), font::Face::regular, size,
+						 draw::color ( theme::shade ( theme::shades::muted ) ), reason );
+		}
+
 		// The heading being dragged to another place in the page, and whether it moved: a drag is no click on its arrow
 		struct Drag
 		{
@@ -536,7 +548,8 @@ namespace ultra::ui
 			const auto*	title = labelFor ( item, frame );
 			const auto	key = item.hotkey != nullptr ? item.hotkey ( item.context ) : ReShadeUiHotkey {};
 			const auto	on = item.onOff.isBound == 0 || item.onOff.get ( item.context, frame ) != 0.0f;
-			const auto*	reason = dimmed != nullptr ? dimmed : lock != nullptr ? lock : own;
+			const auto*	held = item.heldReason != nullptr ? item.heldReason ( item.context, frame ) : nullptr;
+			const auto*	reason = dimmed != nullptr ? dimmed : lock != nullptr ? lock : own != nullptr ? own : held;
 			std::string	storage;
 			std::string	offText;
 			const auto*	tip = tipWith ( item.tooltip, reason, storage );
@@ -548,6 +561,7 @@ namespace ultra::ui
 			ImGui::BeginDisabled ( reason != nullptr );
 			const auto	edit = subsection ( "heading", isOn, item.onOff.isBound != 0, title, { false, hotkeyOf ( &key ), tip, Applies::now, item.onOff.def != 0.0f } );
 			ImGui::EndDisabled ();
+			drawHeldNote ( ImGui::GetItemRectMax ().x, top, tip != nullptr, held );
 
 			if ( edit.changed )
 				item.onOff.set ( item.context, frame, isOn ? 1.0f : 0.0f );
@@ -556,6 +570,9 @@ namespace ultra::ui
 			ImGui::SetCursorScreenPos ( ImVec2 ( x - theme::px ( theme::spacing::xl ), top ) );
 			ImGui::Dummy ( ImVec2 ( width, theme::px ( theme::heights::row ) ) );
 			gap ( theme::spacing::xs * 0.5f );
+
+			if ( held != nullptr )
+				return;
 
 			drawItems ( rowsOf ( item.children, item.childCount ), depth + 1, x, width, c, dimReason ( dimmed, own, on, title, offText ), frame );
 		}
@@ -654,6 +671,7 @@ namespace ultra::ui
 		{
 			const auto*	sectionReason = reasonOf ( section, frame );
 			const auto*	lockReason = section.lockReason != nullptr ? section.lockReason ( section.context, frame ) : nullptr;
+			const auto*	held = section.heldReason != nullptr ? section.heldReason ( section.context, frame ) : nullptr;
 			const auto*	title = section.title != nullptr ? section.title ( section.context, frame ) : section.label;
 			const auto	key = section.hotkey != nullptr ? section.hotkey ( section.context ) : ReShadeUiHotkey {};
 			std::string	storage;
@@ -665,16 +683,18 @@ namespace ultra::ui
 			const auto	head = ImGui::GetCursorScreenPos ();
 			auto		on = true;
 			auto		arrowFrom = head.x;		// the heading row's part that collapses it: past the switch and its info dot
+			auto		titleEnd = head.x;
 			if ( section.toggle.isBound != 0 )
 			{
 				on = section.toggle.get ( section.context, frame ) != 0.0f;
-				const auto*	reason = lockReason != nullptr ? lockReason : sectionReason;
+				const auto*	reason = lockReason != nullptr ? lockReason : sectionReason != nullptr ? sectionReason : held;
 				const auto*	tip = tipWith ( section.tooltip, reason, storage );
 
-				ImGui::BeginDisabled ( lockReason != nullptr || sectionReason != nullptr );
+				ImGui::BeginDisabled ( lockReason != nullptr || sectionReason != nullptr || held != nullptr );
 				const auto	edit = toggle ( "on", on, title, { true, hotkeyOf ( &key ), tip, Applies::now, section.toggle.def != 0.0f } );
 				ImGui::EndDisabled ();
 				arrowFrom = ImGui::GetItemRectMax ().x + ( tip != nullptr ? theme::px ( theme::spacing::xs + theme::icons::icon ) : 0.0f );
+				titleEnd = arrowFrom;
 
 				if ( edit.changed )
 					section.toggle.set ( section.context, frame, on ? 1.0f : 0.0f );
@@ -682,10 +702,13 @@ namespace ultra::ui
 			}
 			else
 			{
-				ImGui::BeginDisabled ( sectionReason != nullptr );
+				ImGui::BeginDisabled ( sectionReason != nullptr || held != nullptr );
 				heading ( title, hotkeyOf ( &key ) );
 				ImGui::EndDisabled ();
+				titleEnd = ImGui::GetItemRectMax ().x;
 			}
+
+			drawHeldNote ( titleEnd, head.y, false, held );
 
 			// The file in the muted colour after the name, which the heading's dragging and collapsing take in too
 			if ( section.subtitle != nullptr && *section.subtitle != 0 && section.toggle.isBound != 0 )
@@ -705,7 +728,7 @@ namespace ultra::ui
 				drag.index = int ( index );
 			}
 
-			const auto	open = page.isCollapsed ( page.context, section.label ) == 0;
+			const auto	open = held == nullptr && page.isCollapsed ( page.context, section.label ) == 0;
 			ImGui::SetCursorScreenPos ( ImVec2 ( arrowFrom, head.y ) );
 			const auto	isClicked = collapseArrow ( "collapse", open, std::max ( head.x + width - arrowFrom, theme::px ( theme::heights::row ) ) );
 			if ( section.isDraggable != 0 && page.moveSection != nullptr && ImGui::IsItemActive () && ImGui::IsMouseDragging ( ImGuiMouseButton_Left, theme::px ( theme::parts::dragThreshold ) ) )
@@ -713,7 +736,7 @@ namespace ultra::ui
 				drag.index = int ( index );
 				drag.isMoved = true;
 			}
-			if ( isClicked && ! drag.isMoved )
+			if ( isClicked && ! drag.isMoved && held == nullptr )
 				page.setCollapsed ( page.context, section.label, open ? 1 : 0 );
 			ImGui::SetCursorScreenPos ( ImVec2 ( head.x, head.y + theme::px ( theme::heights::row ) ) );
 
