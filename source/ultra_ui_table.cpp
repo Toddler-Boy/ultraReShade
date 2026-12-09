@@ -13,7 +13,7 @@
 #include <reshade_ultra.hpp>
 
 #include "reshade_ultra_ui_theme.h"
-#include "ultra_ui_colourspace.hpp"
+#include "ultra_ui_colorspace.hpp"
 #include "ultra_ui_convert.hpp"
 #include "ultra_ui_font.hpp"
 #include "ultra_ui_image.hpp"
@@ -146,7 +146,7 @@ namespace
 	}
 
 	float lineHeight ( uint32_t face, float s )								{ return font::lineHeight ( faceOf ( face ), s ); }
-	float centredTop ( uint32_t face, float s, float top, float height )	{ return font::centredTop ( faceOf ( face ), s, top, height ); }
+	float centeredTop ( uint32_t face, float s, float top, float height )	{ return font::centeredTop ( faceOf ( face ), s, top, height ); }
 	float baselineInLine ( uint32_t face, float s, float lineHeight )		{ return font::baselineInLine ( faceOf ( face ), s, lineHeight ); }
 
 	void placeLine ( uint32_t face, float s, const char* text, float maxWidth, ReShadeUiGlyph* glyphs, uint32_t capacity, ReShadeUiPlacedLine* out )
@@ -208,9 +208,9 @@ namespace
 		return uint32_t ( pixels.size () );
 	}
 
-	int32_t colourSpaceOverride ()						{ return overlayColourSpaceOverride (); }
-	void setColourSpaceOverride ( int32_t space )		{ setOverlayColourSpaceOverride ( space ); }
-	uint32_t isColourSpaceShown ()						{ return isOverlayColourSpaceShown () ? 1 : 0; }
+	int32_t colorSpaceOverride ()						{ return overlayColorSpaceOverride (); }
+	void setColorSpaceOverride ( int32_t space )		{ setOverlayColorSpaceOverride ( space ); }
+	uint32_t isColorSpaceShown ()						{ return isOverlayColorSpaceShown () ? 1 : 0; }
 
 	//-------------------------------------------------------------------------
 	// Widgets
@@ -340,9 +340,9 @@ namespace
 		&tunedSizeCount, &tunedSizeName, &tunedSizeValue, &tunedSizeShipped, &setTunedSize,
 		&tunedColorCount, &tunedColorName, &tunedColorValue, &tunedColorShipped, &setTunedColor,
 		&themeText, &themeTake,
-		&textWidth, &textDraw, &lineHeight, &centredTop, &baselineInLine, &placeLine, &rasterizeGlyph, &cachedGlyphBytes,
+		&textWidth, &textDraw, &lineHeight, &centeredTop, &baselineInLine, &placeLine, &rasterizeGlyph, &cachedGlyphBytes,
 		&imageOf, &maskOf, &decode,
-		&colourSpaceOverride, &setColourSpaceOverride, &isColourSpaceShown,
+		&colorSpaceOverride, &setColorSpaceOverride, &isColorSpaceShown,
 		&labelAt, &labelWidthOf, &toggleOf, &headingOf, &collapseArrowOf, &subheadingAt, &sliderOf, &valueEditOf, &colorPickerOf, &textFieldOf,
 		&resetButtonOf, &choiceOf, &dropdownOf, &buttonOf, &buttonWidthOf, &flashOf, &tooltipOf, &headerOf, &headerTitleHeightOf, &pageDrawOf, &isMouseOverOf, &isTypingOf, &specLayoutOf, &statusTextOf,
 		&subsectionOf,
@@ -363,7 +363,7 @@ namespace
 }
 }
 
-// The built-in add-on's events: the swap chain's colour space for the images, a device's textures going with it
+// The built-in add-on's events: the swap chain's color space for the images, a device's textures going with it
 void register_addon_ui ()
 {
 	ultra::ui::theme::load ();

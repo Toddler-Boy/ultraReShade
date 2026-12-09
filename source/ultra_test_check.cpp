@@ -472,9 +472,9 @@ namespace
 
 		std::vector<char>	one;
 		put ( one, 1.0f );
-		std::vector<char>	centre;
-		put ( centre, 0.0f );
-		put ( centre, 0.0f );
+		std::vector<char>	center;
+		put ( center, 0.0f );
+		put ( center, 0.0f );
 
 		putAttribute ( header, "channels", "chlist", channels );
 		putAttribute ( header, "compression", "compression", { 0 } );
@@ -482,7 +482,7 @@ namespace
 		putAttribute ( header, "displayWindow", "box2i", window );
 		putAttribute ( header, "lineOrder", "lineOrder", { 0 } );
 		putAttribute ( header, "pixelAspectRatio", "float", one );
-		putAttribute ( header, "screenWindowCenter", "v2f", centre );
+		putAttribute ( header, "screenWindowCenter", "v2f", center );
 		putAttribute ( header, "screenWindowWidth", "float", one );
 		header.push_back ( 0 );
 

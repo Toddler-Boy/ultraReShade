@@ -90,7 +90,7 @@ namespace ultra::ui
 
 		// Selection, text, then the caret, blinking while it rests
 		const auto	x = pos.x + pad;
-		const auto	top = font::centredTop ( font::Face::regular, size, pos.y, rowH );
+		const auto	top = font::centeredTop ( font::Face::regular, size, pos.y, rowH );
 		const auto	lineH = font::lineHeight ( font::Face::regular, size );
 		const auto	offsetX = [ & ] ( int at ) { return font::width ( font::Face::regular, size, std::string_view ( text ).substr ( 0, size_t ( std::clamp ( at, 0, int ( text.size () ) ) ) ) ); };
 

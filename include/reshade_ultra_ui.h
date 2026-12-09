@@ -12,7 +12,7 @@
 // - The calls that draw are made inside the overlay's frame, on the thread that draws it (an add-on's overlay callback). The text and
 //   image calls without a frame (screenScale, placeLine, rasterizeGlyph, cachedGlyphBytes, decodeImage, the look's reads) work on any
 //   thread.
-// - Colours are as ImGui packs them (R in the lowest byte), sizes are unscaled pixels, to be multiplied by scale (). Texts are UTF-8,
+// - Colors are as ImGui packs them (R in the lowest byte), sizes are unscaled pixels, to be multiplied by scale (). Texts are UTF-8,
 //   ASCII in everything we write.
 #pragma once
 
@@ -52,10 +52,10 @@ typedef struct ReShadeUiFormat
 	const char*	zero;
 } ReShadeUiFormat;
 
-// A slider's range. flags: HAS_MID marks a point with ticks, at the track's centre with MID_CENTRED (each half linear), LOG spreads
+// A slider's range. flags: HAS_MID marks a point with ticks, at the track's center with MID_CENTERED (each half linear), LOG spreads
 // a range over decades (lo > 0) evenly along the track; bipolar (lo < 0 < hi) fills from 0
 #define RESHADE_UI_RANGE_HAS_MID		1u
-#define RESHADE_UI_RANGE_MID_CENTRED	2u
+#define RESHADE_UI_RANGE_MID_CENTERED	2u
 #define RESHADE_UI_RANGE_LOG			4u
 
 typedef struct ReShadeUiRange
@@ -139,7 +139,7 @@ enum
 
 // ROW: options as a choice row whatever their names. SET_APART: a row gap more above it, unless a heading is right above it. PRIMARY: a
 // button's look. HAS_JOB: a button's action runs on a thread of the add-on's, who tells isBusy, progress and takeFinished. HAS_TONE: a text
-// row's colour is tone (), else muted. NO_RESET: no reset arrow. WRAP: a text row breaks into lines to the page's width. A number is a value
+// row's color is tone (), else muted. NO_RESET: no reset arrow. WRAP: a text row breaks into lines to the page's width. A number is a value
 // typed in, without a range, in the control column. A section is one inside a section, to any depth: a heading line with the onOff switch
 // if bound, its children one step in; off, or dimmed by its reason, the children show dimmed with why. lockReason holds the switch with
 // the children live
@@ -203,7 +203,7 @@ typedef struct ReShadeUiItem
 	const char*			( *lockReason ) ( void* context, void* frame );			// a section's: why its switch is held
 	const char*			( *valueText ) ( void* context, void* frame, float value );	// a slider's or number's value as shown, instead of format's own text; null: format's
 	uint32_t			( *choiceMarked ) ( void* context, void* frame, float* value );	// a choice row's: 1 and the value of the option the chosen one stands for now, marked; null or 0: none
-	const char*			( *heldReason ) ( void* context, void* frame );			// a section's: null while it works; else it shows disabled and closed (no children drawn), this text, if any, in the muted colour beside its title
+	const char*			( *heldReason ) ( void* context, void* frame );			// a section's: null while it works; else it shows disabled and closed (no children drawn), this text, if any, in the muted color beside its title
 } ReShadeUiItem;
 
 // A section: its switch (if bound) turns all its items on and off, the rest of the heading row collapses it; off, or dimmed by its reason,
@@ -221,9 +221,9 @@ typedef struct ReShadeUiSection
 	const char*				( *title ) ( void* context, void* frame );
 	const ReShadeUiItem*	items;
 	uint32_t				itemCount;
-	const char*				subtitle;			// in the muted colour after the title
+	const char*				subtitle;			// in the muted color after the title
 	uint32_t				isDraggable;		// the heading moves it among the page's sections (moveSection)
-	const char*				( *heldReason ) ( void* context, void* frame );		// null while it works; else it shows disabled and closed (no items drawn), this text, if any, in the muted colour beside its title
+	const char*				( *heldReason ) ( void* context, void* frame );		// null while it works; else it shows disabled and closed (no items drawn), this text, if any, in the muted color beside its title
 } ReShadeUiSection;
 
 // header: fills the page's header at each draw (null: no header). isCollapsed and setCollapsed keep which sections are closed
@@ -249,7 +249,7 @@ typedef struct ReShadeWidgetTable
 	float		( *screenScale ) ( void* window, float backBufferHeight );
 	uint32_t	( *color ) ( uint32_t role );
 	float		( *size ) ( uint32_t role );
-	// The tuned values (the colours and sizes of res/panel-theme.json) by index: live, until the DLL unloads. themeText: the values as the
+	// The tuned values (the colors and sizes of res/panel-theme.json) by index: live, until the DLL unloads. themeText: the values as the
 	// file's text (its length, written up to capacity); themeTake: a file's text taken in, 1 where it reads, else 0 with why
 	uint32_t	( *tunedSizeCount ) ( void );
 	const char*	( *tunedSizeName ) ( uint32_t index );
@@ -268,24 +268,24 @@ typedef struct ReShadeWidgetTable
 	float		( *textWidth ) ( uint32_t face, float size, const char* text, uint32_t tabular );
 	float		( *textDraw ) ( float x, float y, uint32_t face, float size, uint32_t color, const char* text, uint32_t tabular );
 	float		( *lineHeight ) ( uint32_t face, float size );
-	float		( *centredTop ) ( uint32_t face, float size, float top, float height );
+	float		( *centeredTop ) ( uint32_t face, float size, float top, float height );
 	float		( *baselineInLine ) ( uint32_t face, float size, float lineHeight );
 	void		( *placeLine ) ( uint32_t face, float size, const char* text, float maxWidth, ReShadeUiGlyph* glyphs, uint32_t capacity, ReShadeUiPlacedLine* out );
 	uint32_t	( *rasterizeGlyph ) ( const ReShadeUiPlacedLine* line, const ReShadeUiGlyph* glyphs, uint32_t i, uint8_t* coverage, int32_t stride, int32_t rows, int32_t left, int32_t top );
 	uint64_t	( *cachedGlyphBytes ) ( void );
 
-	// Images by file path: a texture of the overlay's colour space (a mask: the file's alpha alone, white, height pixels tall), made once
+	// Images by file path: a texture of the overlay's color space (a mask: the file's alpha alone, white, height pixels tall), made once
 	// per device and path; null while the file is missing or unreadable. decodeImage: the file's pixels as stored, R in the lowest
 	// byte: the count of pixels it has, written up to capacity (0: unreadable)
 	const void*	( *image ) ( void* runtime, const char* path );
 	const void*	( *mask ) ( void* runtime, const char* path, int32_t height );
 	uint32_t	( *decodeImage ) ( const char* path, uint32_t* rgba, uint32_t capacity, int32_t* width, int32_t* height );
 
-	// The colour space the overlay is drawn in: the game's override, 0 none, else 1 sRGB, 2 scRGB, 3 HDR10, 4 HLG; shown while the swap
+	// The color space the overlay is drawn in: the game's override, 0 none, else 1 sRGB, 2 scRGB, 3 HDR10, 4 HLG; shown while the swap
 	// chain may be HDR or an override is set
-	int32_t		( *colourSpaceOverride ) ( void );
-	void		( *setColourSpaceOverride ) ( int32_t space );
-	uint32_t	( *isColourSpaceShown ) ( void );
+	int32_t		( *colorSpaceOverride ) ( void );
+	void		( *setColorSpaceOverride ) ( int32_t space );
+	uint32_t	( *isColorSpaceShown ) ( void );
 
 	// Widgets, each submits one ImGui item at the cursor, rowHeight tall unless noted, and knows nothing of settings. Results are
 	// RESHADE_UI_CHANGED and RESHADE_UI_COMMITTED

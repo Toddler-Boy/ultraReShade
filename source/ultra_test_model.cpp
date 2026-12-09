@@ -127,7 +127,7 @@ std::optional<reshade::ultra::TestModel> reshade::ultra::loadTestHead ( const st
 
 	cgltf_free ( data );
 
-	if ( ! meshRead || ! loadImage ( folder / L"Map-COL.jpg", model.colour ) || ! loadImage ( folder / L"Infinite-Level_02_Tangent_SmoothUV.jpg", model.normalMap )
+	if ( ! meshRead || ! loadImage ( folder / L"Map-COL.jpg", model.color ) || ! loadImage ( folder / L"Infinite-Level_02_Tangent_SmoothUV.jpg", model.normalMap )
 		 || ! loadImage ( folder / L"Map-SPEC.jpg", model.specular ) )
 		return std::nullopt;
 

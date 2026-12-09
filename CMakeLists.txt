@@ -304,8 +304,8 @@ set(RESHADE_SOURCE
   source/ultra_ui_choice.cpp
   source/ultra_ui_collapse.cpp
   source/ultra_ui_color_picker.cpp
-  source/ultra_ui_colourspace.cpp
-  source/ultra_ui_colourspace.hpp
+  source/ultra_ui_colorspace.cpp
+  source/ultra_ui_colorspace.hpp
   source/ultra_ui_convert.hpp
   source/ultra_ui_draw.cpp
   source/ultra_ui_draw.hpp

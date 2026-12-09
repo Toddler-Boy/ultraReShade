@@ -9,7 +9,7 @@
 #include "ultra_ui_theme.hpp"
 
 //-----------------------------------------------------------------------------
-// Drawing shared by the widgets. Every colour goes through color (), so a disabled group's alpha reaches it
+// Drawing shared by the widgets. Every color goes through color (), so a disabled group's alpha reaches it
 
 namespace ultra::ui::draw
 {
@@ -26,15 +26,15 @@ namespace ultra::ui::draw
 	float keycaps ( ImDrawList* drawList, ImVec2 pos, const Hotkey& hotkey );
 	[[ nodiscard ]] float keycapsWidth ( const Hotkey& hotkey );
 
-	// The filled circle with an "i" after a label that has a tooltip, centred on centre
-	void infoDot ( ImDrawList* drawList, ImVec2 centre );
+	// The filled circle with an "i" after a label that has a tooltip, centered on center
+	void infoDot ( ImDrawList* drawList, ImVec2 center );
 
 	// The reset arrow after a slider off its default
-	void resetIcon ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col );
+	void resetIcon ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col );
 
 	// The drop-down's chevron, pointing down; open turns it upside down
-	void chevron ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col, float open );
+	void chevron ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col, float open );
 
 	// A collapsible section's chevron, showing its state: pointing right while closed, turned down as open goes to 1
-	void sectionChevron ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col, float open );
+	void sectionChevron ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col, float open );
 }

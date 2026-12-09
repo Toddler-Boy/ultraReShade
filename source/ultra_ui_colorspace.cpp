@@ -11,7 +11,7 @@
 #include <mutex>
 
 #include "ini_file.hpp"
-#include "ultra_ui_colourspace.hpp"
+#include "ultra_ui_colorspace.hpp"
 
 //-----------------------------------------------------------------------------
 // The curves and matrix as ReShade's imgui_hdr.hlsl has them, so the image matches the overlay around it
@@ -41,7 +41,7 @@ namespace ultra::ui
 					 0.01639143936336040496826171875f * r + 0.08801330626010894775390625f * g + 0.895595252513885498046875f * b };
 		}
 
-		// The effect runtime does not say its swap chain's colour space; the last presented one is the one the overlay
+		// The effect runtime does not say its swap chain's color space; the last presented one is the one the overlay
 		// goes onto. A game switching HDR on or off changes it here, the cover follows
 		std::atomic<uint32_t>	presentedSpace { uint32_t ( api::color_space::srgb ) };
 		std::atomic<bool>		isPresentedMaybeHdr { false };
@@ -79,27 +79,27 @@ namespace ultra::ui
 		OverlayLook	look;
 		look.space = api::color_space ( presentedSpace.load ( std::memory_order_relaxed ) );
 
-		if ( const auto overwrite = overlayColourSpaceOverride (); overwrite != 0 )
+		if ( const auto overwrite = overlayColorSpaceOverride (); overwrite != 0 )
 			look.space = api::color_space ( overwrite );
 
 		return look;
 	}
 
-	int overlayColourSpaceOverride ()
+	int overlayColorSpaceOverride ()
 	{
 		int	overwrite = 0;
 		reshade::global_config ().get ( overrideSection, overrideKey, overwrite );
 		return overwrite;
 	}
 
-	void setOverlayColourSpaceOverride ( int space )
+	void setOverlayColorSpaceOverride ( int space )
 	{
 		reshade::global_config ().set ( overrideSection, overrideKey, space );
 	}
 
-	bool isOverlayColourSpaceShown ()
+	bool isOverlayColorSpaceShown ()
 	{
-		return isPresentedMaybeHdr.load ( std::memory_order_relaxed ) || overlayColourSpaceOverride () != 0;
+		return isPresentedMaybeHdr.load ( std::memory_order_relaxed ) || overlayColorSpaceOverride () != 0;
 	}
 
 	void encodeForOverlay ( const uint32_t* srgb, size_t n, const OverlayLook& look, std::vector<uint16_t>& out )

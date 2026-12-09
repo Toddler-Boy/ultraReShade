@@ -55,7 +55,7 @@ namespace
 	constexpr float				alertShown = 0.6f;
 	constexpr float				alertFade = 0.08f;
 
-	// Top-left corner of the ring, as shares of the screen width and height; the logo sits to its right, both centred
+	// Top-left corner of the ring, as shares of the screen width and height; the logo sits to its right, both centered
 	// on one line, so the ring can run while the logo plays
 	constexpr float	anchorX = 0.03f;
 	constexpr float	anchorY = 0.04f;
@@ -111,7 +111,7 @@ namespace
 		return IM_COL32 ( 255, 255, 255, static_cast<int> ( alpha * 255.0f + 0.5f ) );
 	}
 
-	[[ nodiscard ]] ImU32 logoColour ( float band, float alpha )
+	[[ nodiscard ]] ImU32 logoColor ( float band, float alpha )
 	{
 		const auto	channel = [ band ] ( unsigned char tint ) { return static_cast<int> ( 255.0f + ( tint - 255.0f ) * band + 0.5f ); };
 		return IM_COL32 ( channel ( logoTint[ 0 ] ), channel ( logoTint[ 1 ] ), channel ( logoTint[ 2 ] ), static_cast<int> ( alpha * 255.0f + 0.5f ) );
@@ -212,7 +212,7 @@ namespace
 		return true;
 	}
 
-	// Vertical strips with per-vertex colour carry the sweeping edges; the tint is exact for white artwork
+	// Vertical strips with per-vertex color carry the sweeping edges; the tint is exact for white artwork
 	void drawLogo ( const reshade::ultra::SplashState& state, const reshade::ultra::SplashFrame& frame, float time )
 	{
 		const auto	height = frame.height * logoHeight;
@@ -234,11 +234,11 @@ namespace
 		{
 			const auto	u = static_cast<float> ( i ) / logoStrips;
 			const auto	alpha = ( 1.0f - smoothstep ( frontIn - logoEdge, frontIn, u ) ) * smoothstep ( frontOut - logoEdge, frontOut, u );
-			const auto	colour = logoColour ( std::max ( frontBand ( frontIn, u ), frontBand ( frontOut, u ) ), alpha );
+			const auto	color = logoColor ( std::max ( frontBand ( frontIn, u ), frontBand ( frontOut, u ) ), alpha );
 			const auto	x = left + u * width;
 
-			drawList->PrimWriteVtx ( ImVec2 ( x, top ), ImVec2 ( u, 0.0f ), colour );
-			drawList->PrimWriteVtx ( ImVec2 ( x, top + height ), ImVec2 ( u, 1.0f ), colour );
+			drawList->PrimWriteVtx ( ImVec2 ( x, top ), ImVec2 ( u, 0.0f ), color );
+			drawList->PrimWriteVtx ( ImVec2 ( x, top + height ), ImVec2 ( u, 1.0f ), color );
 		}
 
 		for ( auto i = 0; i < logoStrips; ++i )

@@ -11,8 +11,8 @@
 #include "ultra_ui_theme.hpp"
 
 //-----------------------------------------------------------------------------
-// ReShade's overlay converts vertex colours to the swap chain's colour space but samples textures as they are, so an
-// image is converted here to land, times the converted white, where its sRGB colours belong. The overlay's white is the
+// ReShade's overlay converts vertex colors to the swap chain's color space but samples textures as they are, so an
+// image is converted here to land, times the converted white, where its sRGB colors belong. The overlay's white is the
 // same everywhere
 
 namespace ultra::ui
@@ -27,19 +27,19 @@ namespace ultra::ui
 		[[ nodiscard ]] bool operator== ( const OverlayLook& ) const = default;
 	};
 
-	// A swap chain presented: the colour space the overlay goes onto. The built-in add-on's present event
+	// A swap chain presented: the color space the overlay goes onto. The built-in add-on's present event
 	void notePresent ( api::swapchain* swapchain );
 
 	// What the overlay draws in now: the game's override if it has one, else the swap chain's
 	[[ nodiscard ]] OverlayLook overlayLook ( api::effect_runtime* runtime );
 
-	// The game's override of the overlay's colour space for a game that states the wrong one: 0 none, else api::color_space
+	// The game's override of the overlay's color space for a game that states the wrong one: 0 none, else api::color_space
 	// (1 SDR, 2 scRGB, 3 HDR10, 4 HLG), curated in the game's reshade.json or set by the player into reshade-user.json
-	[[ nodiscard ]] int overlayColourSpaceOverride ();
-	void setOverlayColourSpaceOverride ( int space );
+	[[ nodiscard ]] int overlayColorSpaceOverride ();
+	void setOverlayColorSpaceOverride ( int space );
 
 	// While the swap chain may be HDR, or an override is set
-	[[ nodiscard ]] bool isOverlayColourSpaceShown ();
+	[[ nodiscard ]] bool isOverlayColorSpaceShown ();
 
 	// srgb: n pixels, R in the lowest byte; out: n pixels of four half floats for an hdr () look
 	void encodeForOverlay ( const uint32_t* srgb, size_t n, const OverlayLook& look, std::vector<uint16_t>& out );

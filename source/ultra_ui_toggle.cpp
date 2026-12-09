@@ -33,7 +33,7 @@ namespace ultra::ui
 		float drawText ( ImDrawList* dl, ImVec2 pos, const Text& t, const char* text, const Hotkey& hotkey, bool marked = false )
 		{
 			const auto	rowH = theme::px ( theme::heights::row );
-			const auto	top = font::centredTop ( t.face, t.size, pos.y, rowH );
+			const auto	top = font::centeredTop ( t.face, t.size, pos.y, rowH );
 			auto		x = pos.x + font::draw ( dl, ImVec2 ( pos.x, top ), t.face, t.size, draw::color ( t.color ), text );
 			if ( marked )
 				x += font::draw ( dl, ImVec2 ( x, top ), t.face, t.size, draw::color ( t.color ), laterMark );

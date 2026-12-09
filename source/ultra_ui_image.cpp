@@ -12,7 +12,7 @@
 
 #include <wincodec.h>
 
-#include "ultra_ui_colourspace.hpp"
+#include "ultra_ui_colorspace.hpp"
 #include "ultra_ui_image.hpp"
 
 //-----------------------------------------------------------------------------
@@ -34,7 +34,7 @@ namespace ultra::ui
 					object->Release ();
 		}
 
-		// The decoded sRGB pixels stay, to make the texture again for another colour space. A failed load keeps an
+		// The decoded sRGB pixels stay, to make the texture again for another color space. A failed load keeps an
 		// entry without pixels, so it is not tried every frame
 		struct Image
 		{
@@ -98,7 +98,7 @@ namespace ultra::ui
 
 			releaseAll ( { converter, frame, decoder, factory } );
 
-			// Already initialised in another mode on this thread is fine; only our own initialisation is undone
+			// Already initialized in another mode on this thread is fine; only our own initialization is undone
 			if ( SUCCEEDED ( com ) )
 				CoUninitialize ();
 

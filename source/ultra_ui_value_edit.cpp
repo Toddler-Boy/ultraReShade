@@ -174,7 +174,7 @@ namespace ultra::ui
 			}
 
 			// Selection, text, then the caret, blinking while it rests
-			const auto	top = font::centredTop ( font::Face::bold, field.size, pos.y, rowH );
+			const auto	top = font::centeredTop ( font::Face::bold, field.size, pos.y, rowH );
 			const auto	lineH = font::lineHeight ( font::Face::bold, field.size );
 
 			if ( field.selEnd > field.selStart )
@@ -241,7 +241,7 @@ namespace ultra::ui
 			ui::format ( text, sizeof ( text ), value, format );
 			shown = text;
 		}
-		font::draw ( dl, ImVec2 ( pos.x, font::centredTop ( font::Face::bold, size, pos.y, rowH ) ), font::Face::bold, size, draw::color ( theme::colors::text ), shown );
+		font::draw ( dl, ImVec2 ( pos.x, font::centeredTop ( font::Face::bold, size, pos.y, rowH ) ), font::Face::bold, size, draw::color ( theme::colors::text ), shown );
 
 		return {};
 	}

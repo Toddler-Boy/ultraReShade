@@ -95,7 +95,7 @@ namespace ultra::ui
 			const ImVec2	max ( min.x + box.x, min.y + box.y );
 			const auto	rounding = theme::px ( theme::radius::little );
 
-			// The outline opaque, on pixel centres: alpha blends in linear light on an HDR swap chain, where a faint white
+			// The outline opaque, on pixel centers: alpha blends in linear light on an HDR swap chain, where a faint white
 			// reads several times stronger and its anti-aliased edge unevenly
 			draw::shadow ( dl, min, max, rounding );
 			dl->AddRectFilled ( min, max, draw::color ( theme::shade ( theme::shades::surface ) ), rounding );

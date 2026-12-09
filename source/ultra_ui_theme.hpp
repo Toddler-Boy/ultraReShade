@@ -19,7 +19,7 @@ namespace ultra::ui
 }
 
 //-----------------------------------------------------------------------------
-// The overlay's look in one place: every colour, shade, size and timing is a value of res/panel-theme.json, built into the DLL. Sizes are
+// The overlay's look in one place: every color, shade, size and timing is a value of res/panel-theme.json, built into the DLL. Sizes are
 // unscaled pixels (times scale () when drawn). With a source folder the checkout's file is read instead and followed while the game runs
 
 namespace ultra::ui::theme
@@ -51,7 +51,7 @@ namespace ultra::ui::theme
 		inline ImU32	logoSweep = 0;		// the band that sweeps across the logo in the tab bar
 	}
 
-	// Where a grey lies between background (0) and text (1)
+	// Where a gray lies between background (0) and text (1)
 	namespace shades
 	{
 		inline float	surface = 0.0f;
@@ -144,7 +144,7 @@ namespace ultra::ui::theme
 		inline float	shadowAlpha = 0.0f;
 		inline float	shadowFalloff = 0.0f;		// the shadow's darkness: the way in from the spread's edge to this power (1 even, higher closer to the box)
 		inline float	disabledAlpha = 0.0f;
-		inline float	tipEdge = 0.0f;				// a tooltip's outline: its background this far towards the text colour, opaque
+		inline float	tipEdge = 0.0f;				// a tooltip's outline: its background this far towards the text color, opaque
 		inline float	sliderHandleGrow = 0.0f;	// the handle past the fill, on each side, while hovered
 	}
 
@@ -181,7 +181,7 @@ namespace ultra::ui::theme
 	[[ nodiscard ]] std::span<const Tuned> tuned ();
 	[[ nodiscard ]] std::span<const TunedColor> tunedColors ();
 
-	// A value by its role (include/reshade_ultra_ui.h): colours as ImGui packs them, sizes unscaled
+	// A value by its role (include/reshade_ultra_ui.h): colors as ImGui packs them, sizes unscaled
 	[[ nodiscard ]] ImU32 colorOf ( uint32_t role );
 	[[ nodiscard ]] float sizeOf ( uint32_t role );
 

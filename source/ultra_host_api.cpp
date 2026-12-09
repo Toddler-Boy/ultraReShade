@@ -140,7 +140,7 @@ namespace reshade::ultra
 
 			if ( space > uint32_t ( api::color_space::hdr10_hlg ) )
 			{
-				tell ( "range " + std::string ( names::effects_target ), std::string ( names::effects_target ) + " called with colour space " + std::to_string ( space ) + ", which is none: refused" );
+				tell ( "range " + std::string ( names::effects_target ), std::string ( names::effects_target ) + " called with color space " + std::to_string ( space ) + ", which is none: refused" );
 				return 0;
 			}
 

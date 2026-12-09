@@ -44,8 +44,8 @@ namespace ultra::ui::font
 	[[ nodiscard ]] float width ( Face face, float size, std::string_view text, bool tabular = false );
 	[[ nodiscard ]] float lineHeight ( Face face, float size );
 
-	// The box top that centres capital letters in [top, top + height]: optically centred, not by the line box
-	[[ nodiscard ]] float centredTop ( Face face, float size, float top, float height );
+	// The box top that centers capital letters in [top, top + height]: optically centered, not by the line box
+	[[ nodiscard ]] float centeredTop ( Face face, float size, float top, float height );
 
 	// One line of text laid out for rendering glyph by glyph into a buffer of the caller's, on any thread. A glyph's index holds the font
 	// it is of in its high half and the glyph's own in its low half; pen is its place from the text's start
@@ -76,6 +76,6 @@ namespace ultra::ui::font
 	[[ nodiscard ]] size_t cachedGlyphBytes ();
 
 	// Where CSS puts the baseline in a line box lineHeight times size tall, from the box's top: the face's ascent and
-	// descent centred in it
+	// descent centered in it
 	[[ nodiscard ]] float baselineInLine ( Face face, float size, float lineHeight );
 }

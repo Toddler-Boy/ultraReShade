@@ -35,7 +35,7 @@ namespace reshade::ultra
 		bool					isResetSkipped = false;		// -dlss-no-reset: a new mode's first evaluate without Reset
 		bool					reliesOnCompute = false;	// -dlss-keep-compute: a compute pass after DLSS counts on its bindings from before
 		bool					isRayReconstruction = false;	// -dlss-rr (NGX directly): Ray Reconstruction in place of Super Resolution, its picture stated as HDR
-		size_t					newImagesEvery = 0;		// -dlss-new-images <n>: new colour, depth and vector images of the same size every n frames
+		size_t					newImagesEvery = 0;		// -dlss-new-images <n>: new color, depth and vector images of the same size every n frames
 		size_t					pipelinesAtSwitch = 0;	// -dlss-pipelines <n>: n new pipelines after each mode switch
 		size_t					reloadBeforeSwitch = 0;	// -dlss-reload <n>: the add-ons reload n frames before each mode switch (development builds)
 		bool					isGameExit = false;		// -dlss-game-exit: the end as Ghost of Tsushima's: tags cleared, no release, no NGX or Streamline shutdown

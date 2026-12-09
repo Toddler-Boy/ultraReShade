@@ -32,7 +32,7 @@ namespace ultra::ui
 		range.def = r->def;
 		range.mid = r->mid;
 		range.hasMid = ( r->flags & RESHADE_UI_RANGE_HAS_MID ) != 0;
-		range.isMidCentred = ( r->flags & RESHADE_UI_RANGE_MID_CENTRED ) != 0;
+		range.isMidCentered = ( r->flags & RESHADE_UI_RANGE_MID_CENTERED ) != 0;
 		range.log = ( r->flags & RESHADE_UI_RANGE_LOG ) != 0;
 		return range;
 	}

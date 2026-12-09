@@ -95,7 +95,7 @@ namespace
 		std::wstring							key;
 		std::wstring							openedPath;		// path, or while it doesn't exist the nearest folder above it that does
 		std::wstring							awaitedName;	// upper case: the next part of path below openedPath
-		ULONG_PTR								id = 0;			// a new one per handle, so a cancelled read's completion finds nothing
+		ULONG_PTR								id = 0;			// a new one per handle, so a canceled read's completion finds nothing
 		HANDLE									handle = INVALID_HANDLE_VALUE;
 		OVERLAPPED								overlapped {};
 		std::unique_ptr<void, HandleCloser>		readDone { CreateEventW ( nullptr, TRUE, FALSE, nullptr ) };

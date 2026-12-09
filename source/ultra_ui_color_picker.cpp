@@ -23,7 +23,7 @@ namespace ultra::ui
 			float	v = 0.0f;
 		};
 
-		// The open picker's: its hue and saturation kept while it is open, which a grey or black alone would lose. One is open at a time
+		// The open picker's: its hue and saturation kept while it is open, which a gray or black alone would lose. One is open at a time
 		struct Picking
 		{
 			ImGuiID	id = 0;
@@ -57,7 +57,7 @@ namespace ultra::ui
 			return luminance > 0.5f ? IM_COL32_BLACK : theme::colors::text;
 		}
 
-		// A spot of the square or the strip followed while it is dragged; true while it moves the colour
+		// A spot of the square or the strip followed while it is dragged; true while it moves the color
 		[[ nodiscard ]] bool drag ( const char* id, ImVec2 min, ImVec2 size, ImVec2& at, bool& released )
 		{
 			ImGui::SetCursorScreenPos ( min );
@@ -135,7 +135,7 @@ namespace ultra::ui
 			}
 			dl->AddRect ( hueMin, hueMax, edge );
 
-			// The point picked, ringed light over dark so it shows on any colour; the hue as a bar across the strip
+			// The point picked, ringed light over dark so it shows on any color; the hue as a bar across the strip
 			const auto		line = theme::px ( theme::lines::line );
 			const auto		r = theme::px ( theme::parts::pickerMarker );
 			const ImVec2	spot ( sqMin.x + side * hsv.s, sqMin.y + side * ( 1.0f - hsv.v ) );
@@ -190,7 +190,7 @@ namespace ultra::ui
 						unsigned ( ( color >> IM_COL32_B_SHIFT ) & 0xFF ) );
 		const auto	size = theme::px ( theme::text::body );
 		const auto	textW = font::width ( font::Face::semibold, size, hex );
-		font::draw ( dl, ImVec2 ( pos.x + ( width - textW ) * 0.5f, font::centredTop ( font::Face::semibold, size, pos.y, rowH ) ), font::Face::semibold, size,
+		font::draw ( dl, ImVec2 ( pos.x + ( width - textW ) * 0.5f, font::centeredTop ( font::Face::semibold, size, pos.y, rowH ) ), font::Face::semibold, size,
 					 draw::color ( inkOn ( color ) ), hex );
 
 		// The picker opens a gap under the swatch, at its left edge

@@ -72,14 +72,14 @@ namespace
 	bool s_quit = false;
 
 	const char s_shader[] = R"(
-cbuffer PerDraw : register(b0) { float4 offset_scale; float4 colour; };
+cbuffer PerDraw : register(b0) { float4 offset_scale; float4 color; };
 StructuredBuffer<float4> tint : register(t0);
 struct VsOut { float4 pos : SV_Position; float4 col : COLOR; };
 VsOut vs_main(float3 pos : POSITION)
 {
 	VsOut o;
 	o.pos = float4(pos.xy * offset_scale.z + offset_scale.xy, pos.z * 0.25 + 0.5, 1.0);
-	o.col = colour;
+	o.col = color;
 	return o;
 }
 float4 ps_main(VsOut i) : SV_Target { return i.col * tint[0]; }
@@ -94,7 +94,7 @@ float4 ps_alt(VsOut i) : SV_Target { return i.col.bgra * tint[0]; }
 	struct PerDraw
 	{
 		float offset_scale[4];
-		float colour[4];
+		float color[4];
 		float pad[56]; // 256 bytes, D3D12's constant buffer alignment
 	};
 
@@ -106,10 +106,10 @@ float4 ps_alt(VsOut i) : SV_Target { return i.col.bgra * tint[0]; }
 		d.offset_scale[1] = -1.0f + cell * (static_cast<float>((i / side) % side) + 0.5f);
 		d.offset_scale[2] = cell * 0.3f;
 		d.offset_scale[3] = 0.0f;
-		d.colour[0] = static_cast<float>(i & 255) / 255.0f;
-		d.colour[1] = 0.5f;
-		d.colour[2] = 1.0f - d.colour[0];
-		d.colour[3] = 1.0f;
+		d.color[0] = static_cast<float>(i & 255) / 255.0f;
+		d.color[1] = 0.5f;
+		d.color[2] = 1.0f - d.color[0];
+		d.color[3] = 1.0f;
 	}
 
 	Options parseOptions()

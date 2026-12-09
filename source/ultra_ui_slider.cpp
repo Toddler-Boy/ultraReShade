@@ -26,7 +26,7 @@ namespace ultra::ui
 	float SliderRange::position ( float v ) const
 	{
 		v = std::clamp ( v, lo, hi );
-		if ( isMidCentred )
+		if ( isMidCentered )
 			return v <= mid ? 0.5f * ( v - lo ) / ( mid - lo ) : 0.5f + 0.5f * ( v - mid ) / ( hi - mid );
 		return log ? std::log ( v / lo ) / std::log ( hi / lo ) : ( v - lo ) / ( hi - lo );
 	}
@@ -34,7 +34,7 @@ namespace ultra::ui
 	float SliderRange::valueAt ( float position ) const
 	{
 		position = std::clamp ( position, 0.0f, 1.0f );
-		if ( isMidCentred )
+		if ( isMidCentered )
 			return position <= 0.5f ? lo + ( mid - lo ) * 2.0f * position : mid + ( hi - mid ) * ( 2.0f * position - 1.0f );
 		return log ? lo * std::pow ( hi / lo, position ) : lo + ( hi - lo ) * position;
 	}

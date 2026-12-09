@@ -58,7 +58,7 @@ namespace
 		return { mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency };
 	}
 
-	[[ nodiscard ]] const char* colourSpaceOf ( IDXGISwapChain* swapchain )
+	[[ nodiscard ]] const char* colorSpaceOf ( IDXGISwapChain* swapchain )
 	{
 		com_ptr<IDXGIOutput>	output;
 		com_ptr<IDXGIOutput6>	output6;
@@ -77,7 +77,7 @@ namespace
 		const auto	isDesktop = mode == desktopMode;
 
 		reshade::log::message ( isDesktop ? reshade::log::level::info : reshade::log::level::error, "Test application: display mode %s: %lux%lu at %lu Hz, %s%s.", when, mode.width,
-								mode.height, mode.frequency, colourSpaceOf ( swapchain ), isDesktop ? "" : ", not the desktop's" );
+								mode.height, mode.frequency, colorSpaceOf ( swapchain ), isDesktop ? "" : ", not the desktop's" );
 		return isDesktop;
 	}
 

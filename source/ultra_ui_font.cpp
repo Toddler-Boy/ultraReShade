@@ -615,7 +615,7 @@ namespace ultra::ui::font
 
 			if ( entry.width > 0 && entry.height > 0 )
 			{
-				// A pixel round each glyph, so a texture sample never reaches its neighbour
+				// A pixel round each glyph, so a texture sample never reaches its neighbor
 				if ( engine.cursorX + entry.width + 2 > atlasWidth )
 				{
 					engine.cursorX = 0;
@@ -808,7 +808,7 @@ namespace ultra::ui::font
 		return v.ascent - v.descent;
 	}
 
-	float centredTop ( Face face, float size, float top, float height )
+	float centeredTop ( Face face, float size, float top, float height )
 	{
 		const auto	slot = slotOf ( face );
 		if ( slot < 0 )

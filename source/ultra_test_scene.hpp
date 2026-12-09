@@ -32,7 +32,7 @@ namespace reshade::ultra
 	enum class TestOutput { sdr, scRgb, pq };
 
 	[[ nodiscard ]] DXGI_FORMAT backBufferFormat ( TestOutput output );
-	[[ nodiscard ]] DXGI_COLOR_SPACE_TYPE colourSpace ( TestOutput output );
+	[[ nodiscard ]] DXGI_COLOR_SPACE_TYPE colorSpace ( TestOutput output );
 
 	// How D3D12 hands the frame's constants to the shaders: root constants, a root constant buffer view, or a constant
 	// buffer view in a descriptor table
@@ -113,7 +113,7 @@ namespace reshade::ultra
 		Microsoft::WRL::ComPtr<ID3D11Buffer>					constants;
 		Microsoft::WRL::ComPtr<ID3D11Buffer>					lighting;
 		Microsoft::WRL::ComPtr<ID3D11Buffer>					materialConstants;
-		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>		textures[ 3 ];			// colour, normal and specular maps
+		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>		textures[ 3 ];			// color, normal and specular maps
 		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>		environment;
 		Microsoft::WRL::ComPtr<ID3D11SamplerState>				sampler;
 		Microsoft::WRL::ComPtr<ID3D11RasterizerState>			rasterizer;

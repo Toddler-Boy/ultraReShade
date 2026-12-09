@@ -45,14 +45,14 @@ namespace ultra::ui
 				const ImVec2	min ( x, pos.y );
 				const ImVec2	max ( x + w, pos.y + h );
 
-				// The outline opaque and on pixel centres, so it reads evenly on an HDR swap chain
+				// The outline opaque and on pixel centers, so it reads evenly on an HDR swap chain
 				if ( chip.filled )
 					dl->AddRectFilled ( min, max, draw::color ( theme::colors::text ), rounding );
 				else
 					dl->AddRect ( ImVec2 ( std::floor ( min.x ) + 0.5f, std::floor ( min.y ) + 0.5f ), ImVec2 ( std::floor ( max.x ) - 0.5f, std::floor ( max.y ) - 0.5f ),
 								  draw::color ( theme::colors::text ), rounding, edge );
 
-				font::draw ( dl, ImVec2 ( x + padX, font::centredTop ( font::Face::semibold, size, pos.y, h ) ), font::Face::semibold, size,
+				font::draw ( dl, ImVec2 ( x + padX, font::centeredTop ( font::Face::semibold, size, pos.y, h ) ), font::Face::semibold, size,
 							 draw::color ( chip.filled ? theme::colors::background : theme::colors::text ), text );
 
 				if ( chip.tooltip != nullptr )
@@ -96,7 +96,7 @@ namespace ultra::ui
 			x += bannerW + theme::px ( theme::spacing::xl );
 		}
 
-		// Title and status lines as one block, centred on the banner
+		// Title and status lines as one block, centered on the banner
 		auto	y = pos.y + ( height - textH ) * 0.5f;
 
 		if ( info.title != nullptr )

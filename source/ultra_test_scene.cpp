@@ -61,7 +61,7 @@ cbuffer Lighting : register ( b2 )
 	float4	keyDirection;		// towards the key light, view space; w: its angular radius
 	float4	keyIrradiance;
 	float	environmentMips;	// the panorama's last mip, roughness 1
-	float	unitLength;			// metres per view unit
+	float	unitLength;			// meters per view unit
 	float	exposure;
 	float	scattering;			// 1: skin scatters light under its surface; 0: plain diffuse
 	uint	outputMode;			// the swap chain's picture: SDR, scRGB or PQ
@@ -70,7 +70,7 @@ cbuffer Lighting : register ( b2 )
 	float	outputPad;
 };
 
-Texture2D		colourMap : register ( t0 );
+Texture2D		colorMap : register ( t0 );
 Texture2D		normalMap : register ( t1 );
 Texture2D		specularMap : register ( t2 );
 Texture2D		environmentMap : register ( t3 );
@@ -99,7 +99,7 @@ struct VsOut
 
 struct PsOut
 {
-	float4	colour : SV_Target0;
+	float4	color : SV_Target0;
 	float2	motion : SV_Target1;
 };
 
@@ -268,7 +268,7 @@ float3 encodeOutput ( float3 light )
 
 PsOut psMain ( VsOut i )
 {
-	const float4		colour = colourMap.Sample ( linearWrap, i.uv );
+	const float4		color = colorMap.Sample ( linearWrap, i.uv );
 	const float3		v = normalize ( -i.viewPosition );
 	const float3		geometric = normalize ( i.normal );
 	const float4		material = specularMap.Sample ( linearWrap, i.uv );
@@ -282,12 +282,12 @@ PsOut psMain ( VsOut i )
 	if ( shading == skinShading )
 	{
 		const float3	smooth = detailNormal ( frame, normalMap.SampleBias ( linearWrap, i.uv, 3 ) );
-		const float3	diffuse = scattering > 0 ? skinDiffuse ( colour.rgb, n, smooth, geometric, i.viewPosition ) : lambert ( colour.rgb, n );
+		const float3	diffuse = scattering > 0 ? skinDiffuse ( color.rgb, n, smooth, geometric, i.viewPosition ) : lambert ( color.rgb, n );
 		lit = diffuse + 0.85 * specular ( n, v, f0, roughness * 0.75 )
 			  + 0.15 * specular ( n, v, f0, min ( roughness * 1.3, 1 ) );
 	}
 	else
-		lit = lambert ( colour.rgb, n ) + specular ( n, v, f0, roughness );
+		lit = lambert ( color.rgb, n ) + specular ( n, v, f0, roughness );
 
 	const float3	output = encodeOutput ( lit * exposure );
 
@@ -296,7 +296,7 @@ PsOut psMain ( VsOut i )
 	const float2	previousNdc = i.previousClip.xy / i.previousClip.w;
 
 	PsOut	o;
-	o.colour = float4 ( output, 1 );
+	o.color = float4 ( output, 1 );
 	o.motion = ( currentNdc - previousNdc ) * float2 ( 0.5, -0.5 ) * viewSize;
 	return o;
 }
@@ -322,7 +322,7 @@ PsOut psMain ( VsOut i )
 	};
 
 	// Near black: about 0.4 nits, a little blue
-	[[ nodiscard ]] std::array<float, 4> backgroundColour ( reshade::ultra::TestOutput output )
+	[[ nodiscard ]] std::array<float, 4> backgroundColor ( reshade::ultra::TestOutput output )
 	{
 		constexpr float	nits[ 3 ] = { 0.4f, 0.4f, 0.5f };
 		const auto		pq = [] ( float value ) {
@@ -351,7 +351,7 @@ PsOut psMain ( VsOut i )
 	// Above and left of the camera, a little in front of the face; a disc of 0.1 radians
 	constexpr float		keyDirection[ 3 ] = { -0.4f, 0.7f, -0.6f };
 	constexpr float		keyAngularRadius = 0.1f;
-	constexpr float		keyColour[ 3 ] = { 1.0f, 0.97f, 0.92f };
+	constexpr float		keyColor[ 3 ] = { 1.0f, 0.97f, 0.92f };
 
 	constexpr DXGI_FORMAT	motionFormat = DXGI_FORMAT_R16G16_FLOAT;
 	constexpr DXGI_FORMAT	environmentFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
@@ -567,7 +567,7 @@ PsOut psMain ( VsOut i )
 		for ( auto c = 0; c < 3; ++c )
 		{
 			constants.keyDirection[ c ] = keyDirection[ c ] / length;
-			constants.keyIrradiance[ c ] = keyColour[ c ] * pi;
+			constants.keyIrradiance[ c ] = keyColor[ c ] * pi;
 		}
 
 		constants.keyDirection[ 3 ] = keyAngularRadius;
@@ -583,7 +583,7 @@ PsOut psMain ( VsOut i )
 
 	[[ nodiscard ]] MaterialSource materialSource ( const reshade::ultra::TestModel& model, const reshade::ultra::TestSceneSettings& settings )
 	{
-		MaterialSource	source { {}, { mipChain ( imageOrDefault ( model.colour, 0 ) ), mipChain ( imageOrDefault ( model.normalMap, 1 ) ), mipChain ( imageOrDefault ( model.specular, 2 ) ) } };
+		MaterialSource	source { {}, { mipChain ( imageOrDefault ( model.color, 0 ) ), mipChain ( imageOrDefault ( model.normalMap, 1 ) ), mipChain ( imageOrDefault ( model.specular, 2 ) ) } };
 
 		if ( settings.kind == reshade::ultra::TestSceneKind::head )
 		{
@@ -717,7 +717,7 @@ DXGI_FORMAT reshade::ultra::backBufferFormat ( TestOutput output )
 }
 //-----------------------------------------------------------------------------
 
-DXGI_COLOR_SPACE_TYPE reshade::ultra::colourSpace ( TestOutput output )
+DXGI_COLOR_SPACE_TYPE reshade::ultra::colorSpace ( TestOutput output )
 {
 	switch ( output )
 	{
@@ -733,14 +733,14 @@ DXGI_COLOR_SPACE_TYPE reshade::ultra::colourSpace ( TestOutput output )
 }
 //-----------------------------------------------------------------------------
 
-// Each face samples its own texel of a 6x1 colour map
+// Each face samples its own texel of a 6x1 color map
 reshade::ultra::TestModel reshade::ultra::makeTestCube ()
 {
 	static constexpr float	normals[ 6 ][ 3 ] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
 
 	TestModel	cube;
 	cube.radius = std::sqrt ( 3.0f );
-	cube.colour = { 6, 1, {} };
+	cube.color = { 6, 1, {} };
 
 	for ( auto face = 0; face < 6; ++face )
 	{
@@ -750,9 +750,9 @@ reshade::ultra::TestModel reshade::ultra::makeTestCube ()
 		addCubeFace ( cube, n, u, v, ( static_cast<float> ( face ) + 0.5f ) / 6.0f );
 
 		for ( auto axis = 0; axis < 3; ++axis )
-			cube.colour.rgba.push_back ( static_cast<uint8_t> ( ( std::abs ( n[ axis ] ) * 0.6f + 0.3f ) * 255.0f ) );
+			cube.color.rgba.push_back ( static_cast<uint8_t> ( ( std::abs ( n[ axis ] ) * 0.6f + 0.3f ) * 255.0f ) );
 
-		cube.colour.rgba.push_back ( 255 );
+		cube.color.rgba.push_back ( 255 );
 	}
 
 	return cube;
@@ -796,7 +796,7 @@ reshade::ultra::TestSceneConstants reshade::ultra::TestSceneView::nextFrame ( UI
 //-----------------------------------------------------------------------------
 
 reshade::ultra::TestSceneD3d11::TestSceneD3d11 ( ID3D11Device* device, const TestModel& model, const TestSceneSettings& settings )
-	: device ( device ), view ( model, settings ), background ( backgroundColour ( settings.output ) )
+	: device ( device ), view ( model, settings ), background ( backgroundColor ( settings.output ) )
 {
 	const auto	vsCode = compile ( "vsMain", "vs_5_0" );
 	const auto	psCode = compile ( "psMain", "ps_5_0" );
@@ -943,7 +943,7 @@ void reshade::ultra::TestSceneD3d11::render ( ID3D11DeviceContext* context, ID3D
 	context->PSSetSamplers ( 0, 1, sampler.GetAddressOf () );
 	context->OMSetBlendState ( nullptr, nullptr, UINT_MAX );
 
-	// The load: copies in a grid over the picture (centred from scale 1 on), each shading all its pixels
+	// The load: copies in a grid over the picture (centered from scale 1 on), each shading all its pixels
 	if ( loadDraws > 0 && loadDepthState != nullptr )
 	{
 		const auto	columns = size_t ( std::ceil ( std::sqrt ( double ( loadDraws ) ) ) );
@@ -972,7 +972,7 @@ void reshade::ultra::TestSceneD3d11::render ( ID3D11DeviceContext* context, ID3D
 
 reshade::ultra::TestSceneD3d12::TestSceneD3d12 ( ID3D12Device* device, ID3D12CommandQueue* queue, DXGI_FORMAT backBufferFormat, const TestModel& model,
 												 const TestSceneSettings& settings )
-	: device ( device ), queue ( queue ), view ( model, settings ), background ( backgroundColour ( settings.output ) ), constantsPath ( settings.constantsPath )
+	: device ( device ), queue ( queue ), view ( model, settings ), background ( backgroundColor ( settings.output ) ), constantsPath ( settings.constantsPath )
 {
 	const auto	vsCode = compile ( "vsMain", "vs_5_0" );
 	const auto	psCode = compile ( "psMain", "ps_5_0" );

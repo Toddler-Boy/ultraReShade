@@ -32,7 +32,7 @@ namespace ultra::ui
 	[[ nodiscard ]] inline bool resetClicked ()	{ return ImGui::IsItemActivated () && ImGui::GetIO ().KeyAlt; }
 
 	// When a setting takes effect: at once, at the next start, or after something the player does. A later one's label
-	// shows in its theme colour with laterMark after it
+	// shows in its theme color with laterMark after it
 	enum class Applies { now, nextStart, after };
 
 	inline constexpr const char*	laterMark = "*";
@@ -73,7 +73,7 @@ namespace ultra::ui
 	void subheading ( ImVec2 pos, const char* text );
 
 	// UI_Slider.cpp: Alt+click resets to def; bipolar (lo < 0 < hi) fills from 0; mid marks a point with ticks, at the track's
-	// centre where isMidCentred (each half linear); log spreads a range over decades (lo > 0) evenly along the track
+	// center where isMidCentered (each half linear); log spreads a range over decades (lo > 0) evenly along the track
 	struct SliderRange
 	{
 		float	lo = 0.0f;
@@ -82,7 +82,7 @@ namespace ultra::ui
 		float	def = 0.0f;
 		float	mid = 0.0f;
 		bool	hasMid = false;
-		bool	isMidCentred = false;
+		bool	isMidCentered = false;
 		bool	log = false;
 
 		// A value's place along the track, 0 to 1, and back
@@ -95,7 +95,7 @@ namespace ultra::ui
 	// v on the range's step, inside it
 	[[ nodiscard ]] float snap ( float v, const SliderRange& range );
 
-	// UI_ColorPicker.cpp: a swatch with the colour's hex code, width wide; a click opens the picker under it, a square of
+	// UI_ColorPicker.cpp: a swatch with the color's hex code, width wide; a click opens the picker under it, a square of
 	// saturation and brightness with the hue strip beside it. Alt+click sets def
 	[[ nodiscard ]] Edit colorPicker ( const char* id, ImU32& color, ImU32 def, float width );
 

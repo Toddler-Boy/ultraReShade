@@ -66,7 +66,7 @@ namespace ultra::ui
 		if ( hovered )
 			ImGui::SetMouseCursor ( ImGuiMouseCursor_Hand );
 
-		// Pressed, it shrinks a little about its centre
+		// Pressed, it shrinks a little about its center
 		const auto	k = ImGui::IsItemActive () && ! running ? pressedScale : 1.0f;
 		const ImVec2	c ( pos.x + w * 0.5f, pos.y + h * 0.5f );
 		const ImVec2	min ( c.x - w * 0.5f * k, c.y - h * 0.5f * k );
@@ -88,7 +88,7 @@ namespace ultra::ui
 			dl->AddRectFilled ( min, max, draw::color ( back ), rounding );
 		}
 
-		// Label and keycaps centred as one in the button
+		// Label and keycaps centered as one in the button
 		const auto	showDone = done != nullptr && ImGui::GetTime () - states[ key ].doneAt < theme::motion::doneSeconds;
 		const auto*	shown = showDone ? done : text;
 		const auto	size = theme::px ( theme::text::body ) * k;
@@ -97,7 +97,7 @@ namespace ultra::ui
 		const auto	textW = font::width ( font::Face::semibold, size, shown );
 		const auto	left = c.x - inner * 0.5f;
 
-		font::draw ( dl, ImVec2 ( left + ( inner - keysW - textW ) * 0.5f, font::centredTop ( font::Face::semibold, size, min.y, max.y - min.y ) ), font::Face::semibold, size,
+		font::draw ( dl, ImVec2 ( left + ( inner - keysW - textW ) * 0.5f, font::centeredTop ( font::Face::semibold, size, min.y, max.y - min.y ) ), font::Face::semibold, size,
 					 draw::color ( primary || running ? theme::colors::text : theme::shade ( theme::shades::body ) ), shown );
 
 		if ( hotkey )

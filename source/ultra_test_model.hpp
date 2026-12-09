@@ -35,7 +35,7 @@ namespace reshade::ultra
 		std::vector<uint32_t>			indices;
 		float							center[ 3 ] {};
 		float							radius = 1.0f;
-		TestModelImage					colour;
+		TestModelImage					color;
 		TestModelImage					normalMap;		// tangent space (green up), no tangents in the mesh
 		TestModelImage					specular;
 	};

@@ -26,7 +26,7 @@ namespace ultra::ui
 		auto*		dl = ImGui::GetWindowDrawList ();
 		const auto	size = theme::px ( theme::text::body );
 		const auto	rowH = theme::px ( theme::heights::row );
-		const auto	top = font::centredTop ( font::Face::regular, size, pos.y, rowH );
+		const auto	top = font::centeredTop ( font::Face::regular, size, pos.y, rowH );
 		const auto	color = draw::color ( labelColor ( applies ) );
 		auto		w = font::draw ( dl, ImVec2 ( pos.x, top ), font::Face::regular, size, color, text );
 		if ( applies != Applies::now )

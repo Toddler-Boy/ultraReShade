@@ -174,10 +174,10 @@ namespace ultra::ui::theme
 				size_t		length = 0;
 				uint32_t	rrggbb = 0;
 				if ( member == nullptr )
-					problems.push_back ( std::string ( "the colour " ) + entry.name + " is missing" );
+					problems.push_back ( std::string ( "the color " ) + entry.name + " is missing" );
 				else if ( ! ReShadeJsonGetString ( member, &text, &length ) || length != 7 || text[ 0 ] != '#'
 						  || std::from_chars ( text + 1, text + 7, rrggbb, 16 ).ptr != text + 7 )
-					problems.push_back ( std::string ( "the colour " ) + entry.name + " is no \"#RRGGBB\"" );
+					problems.push_back ( std::string ( "the color " ) + entry.name + " is no \"#RRGGBB\"" );
 				else
 					v.colors[ i ] = rgb ( rrggbb );
 			}
@@ -187,7 +187,7 @@ namespace ultra::ui::theme
 				const char*	key = nullptr;
 				ReShadeJsonAt ( object, i, &key );
 				if ( key != nullptr && std::ranges::none_of ( colorTable, [ key ] ( const Color& e ) { return std::string_view ( e.name ) == key; } ) )
-					problems.push_back ( std::string ( "the colour " ) + key + " is not one the overlay knows" );
+					problems.push_back ( std::string ( "the color " ) + key + " is not one the overlay knows" );
 			}
 		}
 
@@ -342,7 +342,7 @@ namespace ultra::ui::theme
 	{
 		const auto	text = builtInText ();
 		if ( text.empty () )
-			reshade::log::message ( reshade::log::level::error, "The overlay's theme resource is missing: it has no colours and no sizes." );
+			reshade::log::message ( reshade::log::level::error, "The overlay's theme resource is missing: it has no colors and no sizes." );
 		else
 		{
 			Problems	problems;

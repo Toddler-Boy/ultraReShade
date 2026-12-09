@@ -38,7 +38,7 @@ namespace ultra::ui
 			float	reset;
 		};
 
-		[[ nodiscard ]] bool labelled ( uint32_t kind )
+		[[ nodiscard ]] bool labeled ( uint32_t kind )
 		{
 			return kind == RESHADE_UI_ITEM_SLIDER || kind == RESHADE_UI_ITEM_OPTIONS || kind == RESHADE_UI_ITEM_FIELD || kind == RESHADE_UI_ITEM_COLOR || kind == RESHADE_UI_ITEM_NUMBER;
 		}
@@ -197,7 +197,7 @@ namespace ultra::ui
 					continue;
 				if ( item.kind == RESHADE_UI_ITEM_SECTION )
 					widen ( widest, rowsOf ( item.children, item.childCount ), depth + 1, frame );
-				if ( labelled ( item.kind ) )
+				if ( labeled ( item.kind ) )
 					widest.label = std::max ( widest.label, indentOf ( depth )
 										+ labelWidth ( labelFor ( item, frame ), item.tooltip != nullptr || item.disabledReason != nullptr || item.applies != RESHADE_UI_APPLIES_NOW, appliesOf ( item.applies ) )
 										+ ( item.onOff.isBound != 0 ? theme::px ( theme::parts::switchWidth + theme::spacing::m ) : 0.0f ) );
@@ -427,14 +427,14 @@ namespace ultra::ui
 			auto*		dl = ImGui::GetWindowDrawList ();
 			if ( ! has ( item, RESHADE_UI_ITEM_FLAG_WRAP ) )
 			{
-				font::drawMarked ( dl, ImVec2 ( row.x, font::centredTop ( font::Face::regular, size, row.y, rowH ) ), font::Face::regular, size, draw::color ( tone ), line );
+				font::drawMarked ( dl, ImVec2 ( row.x, font::centeredTop ( font::Face::regular, size, row.y, rowH ) ), font::Face::regular, size, draw::color ( tone ), line );
 				return rowH;
 			}
 
 			auto	y = row.y;
 			for ( const auto& part : wrapped ( line, width - theme::px ( theme::spacing::xl ), size ) )
 			{
-				font::draw ( dl, ImVec2 ( row.x, font::centredTop ( font::Face::regular, size, y, rowH ) ), font::Face::regular, size, draw::color ( tone ), part );
+				font::draw ( dl, ImVec2 ( row.x, font::centeredTop ( font::Face::regular, size, y, rowH ) ), font::Face::regular, size, draw::color ( tone ), part );
 				y += rowH;
 			}
 
@@ -520,7 +520,7 @@ namespace ultra::ui
 			return storage.c_str ();
 		}
 
-		// Why a held section is held, in the muted colour after its title, which ends at x (past its info dot, if it has one)
+		// Why a held section is held, in the muted color after its title, which ends at x (past its info dot, if it has one)
 		void drawHeldNote ( float x, float top, bool hasDot, const char* reason )
 		{
 			if ( reason == nullptr || *reason == 0 )
@@ -528,7 +528,7 @@ namespace ultra::ui
 
 			const auto	size = theme::px ( theme::text::body );
 			const auto	at = x + ( hasDot ? theme::px ( theme::spacing::xs + theme::icons::icon ) : 0.0f ) + theme::px ( theme::spacing::m );
-			font::draw ( ImGui::GetWindowDrawList (), ImVec2 ( at, font::centredTop ( font::Face::regular, size, top, theme::px ( theme::heights::row ) ) ), font::Face::regular, size,
+			font::draw ( ImGui::GetWindowDrawList (), ImVec2 ( at, font::centeredTop ( font::Face::regular, size, top, theme::px ( theme::heights::row ) ) ), font::Face::regular, size,
 						 draw::color ( theme::shade ( theme::shades::muted ) ), reason );
 		}
 
@@ -710,12 +710,12 @@ namespace ultra::ui
 
 			drawHeldNote ( titleEnd, head.y, false, held );
 
-			// The file in the muted colour after the name, which the heading's dragging and collapsing take in too
+			// The file in the muted color after the name, which the heading's dragging and collapsing take in too
 			if ( section.subtitle != nullptr && *section.subtitle != 0 && section.toggle.isBound != 0 )
 			{
 				const auto	size = theme::px ( theme::text::body );
 				const auto	at = arrowFrom + theme::px ( theme::spacing::m );
-				font::draw ( ImGui::GetWindowDrawList (), ImVec2 ( at, font::centredTop ( font::Face::regular, size, head.y, theme::px ( theme::heights::row ) ) ), font::Face::regular, size,
+				font::draw ( ImGui::GetWindowDrawList (), ImVec2 ( at, font::centeredTop ( font::Face::regular, size, head.y, theme::px ( theme::heights::row ) ) ), font::Face::regular, size,
 							 draw::color ( theme::shade ( theme::shades::muted ) ), section.subtitle );
 				arrowFrom = at;
 			}

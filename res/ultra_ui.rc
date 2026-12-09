@@ -1,5 +1,5 @@
 // The overlay's look and face, built into the DLL (source/ultra_ui_theme.cpp, source/ultra_ui_font.cpp). The face is Inter's variable font
-// (res/InterVariable.ttf, licence in res/Inter-LICENSE.txt)
+// (res/InterVariable.ttf, license in res/Inter-LICENSE.txt)
 
 ULTRA_PANEL_THEME RCDATA "panel-theme.json"
 

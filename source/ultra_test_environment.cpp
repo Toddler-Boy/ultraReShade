@@ -178,7 +178,7 @@ namespace
 		return coefficients;
 	}
 
-	// Bright from above, a grey horizon, a dark floor
+	// Bright from above, a gray horizon, a dark floor
 	[[ nodiscard ]] Level studioGradient ()
 	{
 		auto	level = makeLevel ( 256 );
@@ -188,12 +188,12 @@ namespace
 			const auto	up = texelDirection ( level, 0, y ).y;
 			const auto	sky = std::clamp ( up, 0.0f, 1.0f );
 			const auto	floor = std::clamp ( -up, 0.0f, 1.0f );
-			const float	colour[ 3 ] = { 0.5f + 0.6f * sky - 0.42f * floor, 0.5f + 0.56f * sky - 0.42f * floor, 0.5f + 0.5f * sky - 0.43f * floor };
+			const float	color[ 3 ] = { 0.5f + 0.6f * sky - 0.42f * floor, 0.5f + 0.56f * sky - 0.42f * floor, 0.5f + 0.5f * sky - 0.43f * floor };
 
 			for ( uint32_t x = 0; x < level.width; ++x )
 			{
 				const auto	texel = &level.rgba[ ( size_t ( y ) * level.width + x ) * 4 ];
-				std::copy ( std::begin ( colour ), std::end ( colour ), texel );
+				std::copy ( std::begin ( color ), std::end ( color ), texel );
 				texel[ 3 ] = 1.0f;
 			}
 		}

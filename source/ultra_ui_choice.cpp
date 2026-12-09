@@ -65,7 +65,7 @@ namespace ultra::ui
 							draw::color ( theme::colors::accent ), ( rowH - pad * 2.0f ) * 0.5f );
 
 		const auto	size = theme::px ( theme::text::body );
-		const auto	top = font::centredTop ( font::Face::semibold, size, pos.y, rowH );
+		const auto	top = font::centeredTop ( font::Face::semibold, size, pos.y, rowH );
 		for ( int i = 0; i < count; ++i )
 		{
 			const auto	w = font::width ( font::Face::semibold, size, names[ size_t ( i ) ] );

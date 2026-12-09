@@ -1,8 +1,8 @@
-// ultraReShade's look: the colour and size roles the widget table's theme calls take, in panel-theme.json's order.
+// ultraReShade's look: the color and size roles the widget table's theme calls take, in panel-theme.json's order.
 // Apart from reshade_ultra_ui.h so a new role rebuilds only the files that name roles.
 #pragma once
 
-// The colours of the look, then its shades, in the order of res/panel-theme.json's colors and shades
+// The colors of the look, then its shades, in the order of res/panel-theme.json's colors and shades
 enum
 {
 	RESHADE_UI_COLOR_BACKGROUND, RESHADE_UI_COLOR_TEXT, RESHADE_UI_COLOR_ACCENT, RESHADE_UI_COLOR_DANGER,

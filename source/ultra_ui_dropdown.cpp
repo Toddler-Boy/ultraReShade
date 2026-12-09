@@ -56,7 +56,7 @@ namespace ultra::ui
 					dl->AddRectFilled ( iMin, iMax, draw::color ( current ? theme::colors::accent : theme::shade ( theme::shades::raised ) ), theme::px ( theme::radius::little ) );
 
 				dl->PushClipRect ( iMin, iMax, true );
-				font::draw ( dl, ImVec2 ( iMin.x + theme::px ( theme::spacing::m ), font::centredTop ( font::Face::semibold, size, iMin.y, rowH ) ), font::Face::semibold, size,
+				font::draw ( dl, ImVec2 ( iMin.x + theme::px ( theme::spacing::m ), font::centeredTop ( font::Face::semibold, size, iMin.y, rowH ) ), font::Face::semibold, size,
 							 draw::color ( current ? theme::colors::text : theme::shade ( theme::shades::body ) ), names[ i ] );
 				dl->PopClipRect ();
 			}
@@ -102,7 +102,7 @@ namespace ultra::ui
 		{
 			// Cut before the chevron in a narrow box
 			dl->PushClipRect ( pos, ImVec2 ( max.x - theme::px ( theme::spacing::m ) - chevronSize, max.y ), true );
-			font::draw ( dl, ImVec2 ( pos.x + theme::px ( theme::spacing::m ), font::centredTop ( font::Face::semibold, size, pos.y, rowH ) ), font::Face::semibold, size,
+			font::draw ( dl, ImVec2 ( pos.x + theme::px ( theme::spacing::m ), font::centeredTop ( font::Face::semibold, size, pos.y, rowH ) ), font::Face::semibold, size,
 						 draw::color ( theme::colors::text ), names[ size_t ( index ) ] );
 			dl->PopClipRect ();
 		}

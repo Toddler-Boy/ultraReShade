@@ -124,14 +124,14 @@ namespace ultra::ui::window
 				r.h = std::clamp ( r.h + delta.y, minH, display.y - r.y );
 		}
 
-		void closeCross ( ImDrawList* dl, ImVec2 centre, float half, ImU32 color )
+		void closeCross ( ImDrawList* dl, ImVec2 center, float half, ImU32 color )
 		{
-			dl->AddLine ( ImVec2 ( centre.x - half, centre.y - half ), ImVec2 ( centre.x + half, centre.y + half ), color, px ( theme::lines::line ) );
-			dl->AddLine ( ImVec2 ( centre.x - half, centre.y + half ), ImVec2 ( centre.x + half, centre.y - half ), color, px ( theme::lines::line ) );
+			dl->AddLine ( ImVec2 ( center.x - half, center.y - half ), ImVec2 ( center.x + half, center.y + half ), color, px ( theme::lines::line ) );
+			dl->AddLine ( ImVec2 ( center.x - half, center.y + half ), ImVec2 ( center.x + half, center.y - half ), color, px ( theme::lines::line ) );
 		}
 
 		// The logo in its tint, a band of logoSweep leaning logoSweepAngle passing across it once every logoSweepPeriod seconds; a
-		// grid of quads with the band's colour at their corners, fine enough for the band's soft edges
+		// grid of quads with the band's color at their corners, fine enough for the band's soft edges
 		void drawLogo ( ImDrawList* list, const Texture& logo, ImVec2 at, ImVec2 size )
 		{
 			constexpr int	columns = 64;
@@ -316,7 +316,7 @@ namespace ultra::ui::window
 				if ( isSame ( tabs[ i ].name, state.tab ) )
 					selected = i;
 
-			// The logo left of the tabs; everything in the bar is centred on its whole height
+			// The logo left of the tabs; everything in the bar is centered on its whole height
 			const auto	trackTop = min.y;
 			const auto	trackH = barHeight;
 			const auto	logoH = px ( theme::heights::row );
@@ -460,7 +460,7 @@ namespace ultra::ui::window
 			return std::clamp ( int ( std::lround ( float ( base ) * float ( std::max ( dpi, 96u ) ) / 96.0f ) ), 16, 256 );
 		}
 
-		// A cursor as pixels, its colour and transparency told from drawing it over black and over white
+		// A cursor as pixels, its color and transparency told from drawing it over black and over white
 		[[ nodiscard ]] bool cursorPixels ( LPCWSTR id, int size, CursorImage& out )
 		{
 			const auto	cursor = static_cast<HCURSOR> ( LoadImageW ( nullptr, id, IMAGE_CURSOR, size, size, LR_SHARED ) );
@@ -510,7 +510,7 @@ namespace ultra::ui::window
 			{
 				const auto	b = onBlack[ i ];
 				const auto	w = onWhite[ i ];
-				// Over black a pixel is colour * alpha, over white colour * alpha + 1 - alpha: their difference is the transparency
+				// Over black a pixel is color * alpha, over white color * alpha + 1 - alpha: their difference is the transparency
 				const auto	alpha = 255 - ( int ( ( ( w >> 16 ) & 0xFF ) - ( ( b >> 16 ) & 0xFF ) ) + int ( ( ( w >> 8 ) & 0xFF ) - ( ( b >> 8 ) & 0xFF ) ) + int ( ( w & 0xFF ) - ( b & 0xFF ) ) ) / 3;
 				const auto	a = std::clamp ( alpha, 0, 255 );
 				const auto	unpremultiply = [ a ] ( uint32_t channel ) { return a == 0 ? 0u : std::min ( 255u, channel * 255u / uint32_t ( a ) ); };
@@ -586,7 +586,7 @@ namespace ultra::ui::window
 			const ImVec2	max ( pad + w + pad * 2.0f, y + h );
 			draw::shadow ( dl, min, max, px ( theme::radius::little ) );
 			dl->AddRectFilled ( min, max, theme::shade ( theme::shades::surface ), px ( theme::radius::little ) );
-			font::draw ( dl, ImVec2 ( min.x + pad, font::centredTop ( font::Face::regular, size, y, h ) ), font::Face::regular, size, m.color != 0 ? m.color : theme::shade ( theme::shades::body ), m.text );
+			font::draw ( dl, ImVec2 ( min.x + pad, font::centeredTop ( font::Face::regular, size, y, h ) ), font::Face::regular, size, m.color != 0 ? m.color : theme::shade ( theme::shades::body ), m.text );
 			y += h + pad * 0.5f;
 		}
 	}

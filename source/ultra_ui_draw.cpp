@@ -38,7 +38,7 @@ namespace ultra::ui::draw
 
 	void shadow ( ImDrawList* drawList, ImVec2 min, ImVec2 max, float rounding, float alpha )
 	{
-		// One mesh: the box's outline grown step by step to the spread, the colour between two outlines left to the GPU, so the falloff
+		// One mesh: the box's outline grown step by step to the spread, the color between two outlines left to the GPU, so the falloff
 		// (the way in from the spread's edge to the power of shadowFalloff) has no steps. ReShade's ImGui has no shadow primitive
 		constexpr unsigned	outlines = 17, perCorner = 12, points = 4 * ( perCorner + 1 );
 		const auto			spread = theme::px ( theme::effects::shadowSpread );
@@ -47,7 +47,7 @@ namespace ultra::ui::draw
 
 		min.y += theme::px ( theme::effects::shadowOffset );
 		max.y += theme::px ( theme::effects::shadowOffset );
-		const ImVec2		centres[ 4 ] { { max.x - rounding, max.y - rounding }, { min.x + rounding, max.y - rounding },
+		const ImVec2		centers[ 4 ] { { max.x - rounding, max.y - rounding }, { min.x + rounding, max.y - rounding },
 										   { min.x + rounding, min.y + rounding }, { max.x - rounding, min.y + rounding } };
 
 		drawList->PushClipRectFullScreen ();
@@ -64,7 +64,7 @@ namespace ultra::ui::draw
 				for ( unsigned p = 0; p <= perCorner; ++p )
 				{
 					const auto	angle = ( float ( c ) + float ( p ) / float ( perCorner ) ) * std::numbers::pi_v<float> * 0.5f;
-					drawList->PrimWriteVtx ( ImVec2 ( centres[ c ].x + std::cos ( angle ) * radius, centres[ c ].y + std::sin ( angle ) * radius ), uv, shade );
+					drawList->PrimWriteVtx ( ImVec2 ( centers[ c ].x + std::cos ( angle ) * radius, centers[ c ].y + std::sin ( angle ) * radius ), uv, shade );
 				}
 		}
 		for ( unsigned o = 0; o + 1 < outlines; ++o )
@@ -96,9 +96,9 @@ namespace ultra::ui::draw
 			drawList->AddRectFilled ( pos, ImVec2 ( pos.x + w, pos.y + h ), color ( theme::shade ( theme::shades::surface ) ), rounding );
 			drawList->AddRectFilled ( pos, ImVec2 ( pos.x + w, pos.y + face ), color ( theme::shade ( theme::shades::edge ) ), rounding );
 
-			// Centred in the lighter top face, not the whole key
+			// Centered in the lighter top face, not the whole key
 			const auto	textW = font::width ( font::Face::semibold, size, key );
-			font::draw ( drawList, ImVec2 ( pos.x + ( w - textW ) * 0.5f, font::centredTop ( font::Face::semibold, size, pos.y, face ) ),
+			font::draw ( drawList, ImVec2 ( pos.x + ( w - textW ) * 0.5f, font::centeredTop ( font::Face::semibold, size, pos.y, face ) ),
 						 font::Face::semibold, size, color ( theme::colors::text ), key );
 			return w;
 		}
@@ -132,19 +132,19 @@ namespace ultra::ui::draw
 		return x - pos.x;
 	}
 
-	void infoDot ( ImDrawList* drawList, ImVec2 centre )
+	void infoDot ( ImDrawList* drawList, ImVec2 center )
 	{
 		const auto	r = theme::px ( theme::icons::icon ) * 0.5f;
 		const auto	size = theme::px ( theme::text::little );
 
-		drawList->AddCircleFilled ( centre, r, color ( theme::shade ( theme::shades::strong ) ) );
+		drawList->AddCircleFilled ( center, r, color ( theme::shade ( theme::shades::strong ) ) );
 
 		const auto	w = font::width ( font::Face::bold, size, "i" );
-		font::draw ( drawList, ImVec2 ( centre.x - w * 0.5f, font::centredTop ( font::Face::bold, size, centre.y - r, r * 2.0f ) ),
+		font::draw ( drawList, ImVec2 ( center.x - w * 0.5f, font::centeredTop ( font::Face::bold, size, center.y - r, r * 2.0f ) ),
 					 font::Face::bold, size, color ( theme::colors::background ), "i" );
 	}
 
-	void resetIcon ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col )
+	void resetIcon ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col )
 	{
 		constexpr auto	pi = std::numbers::pi_v<float>;
 		const auto		r = size * 0.32f;
@@ -152,28 +152,28 @@ namespace ultra::ui::draw
 		const auto		head = size * 0.2f;
 
 		// An arc from the left, over the top, round to the lower right; the arrowhead at its left end points down
-		drawList->PathArcTo ( centre, r, pi, pi * 2.25f );
+		drawList->PathArcTo ( center, r, pi, pi * 2.25f );
 		drawList->PathStroke ( col, thickness );
 
-		const ImVec2	tip ( centre.x - r, centre.y + head * 0.7f );
-		drawList->AddTriangleFilled ( ImVec2 ( tip.x - head * 0.6f, centre.y - head * 0.1f ), ImVec2 ( tip.x + head * 0.6f, centre.y - head * 0.1f ), tip, col );
+		const ImVec2	tip ( center.x - r, center.y + head * 0.7f );
+		drawList->AddTriangleFilled ( ImVec2 ( tip.x - head * 0.6f, center.y - head * 0.1f ), ImVec2 ( tip.x + head * 0.6f, center.y - head * 0.1f ), tip, col );
 	}
 
-	void chevron ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col, float open )
+	void chevron ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col, float open )
 	{
 		const auto	w = size * 0.32f;
 		const auto	h = size * 0.17f * ( 1.0f - 2.0f * open );
-		const ImVec2	points[] = { ImVec2 ( centre.x - w, centre.y - h ), ImVec2 ( centre.x, centre.y + h ), ImVec2 ( centre.x + w, centre.y - h ) };
+		const ImVec2	points[] = { ImVec2 ( center.x - w, center.y - h ), ImVec2 ( center.x, center.y + h ), ImVec2 ( center.x + w, center.y - h ) };
 
 		drawList->AddPolyline ( points, 3, col, size * 0.1f );
 	}
 
-	void sectionChevron ( ImDrawList* drawList, ImVec2 centre, float size, ImU32 col, float open )
+	void sectionChevron ( ImDrawList* drawList, ImVec2 center, float size, ImU32 col, float open )
 	{
 		const auto	angle = ( 1.0f - open ) * std::numbers::pi_v<float> * -0.5f;
 		const auto	c = std::cos ( angle );
 		const auto	s = std::sin ( angle );
-		const auto	at = [ & ] ( float x, float y ) { return ImVec2 ( centre.x + x * c - y * s, centre.y + x * s + y * c ); };
+		const auto	at = [ & ] ( float x, float y ) { return ImVec2 ( center.x + x * c - y * s, center.y + x * s + y * c ); };
 		const auto	w = size * 0.32f;
 		const auto	h = size * 0.17f;
 		const ImVec2	points[] = { at ( -w, -h ), at ( 0.0f, h ), at ( w, -h ) };

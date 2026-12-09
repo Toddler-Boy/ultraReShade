@@ -104,7 +104,7 @@ struct SceneVsOut
 
 struct ScenePsOut
 {
-	float4	colour : SV_Target0;
+	float4	color : SV_Target0;
 	float2	motion : SV_Target1;
 };
 
@@ -140,8 +140,8 @@ SceneVsOut sceneVs ( uint id : SV_VertexID )
 	return o;
 }
 
-// Linear scene light: stripes of random brightness around the camera (a few above 1), a checkered floor, a cube with a colour per side
-float3 sceneColour ( float3 p, float3 l )
+// Linear scene light: stripes of random brightness around the camera (a few above 1), a checkered floor, a cube with a color per side
+float3 sceneColor ( float3 p, float3 l )
 {
 	if ( objectKind == 0 )
 	{
@@ -168,17 +168,17 @@ float3 sceneColour ( float3 p, float3 l )
 	return l.z > 0 ? float3 ( 0.8, 0.3, 0.8 ) : float3 ( 0.3, 0.8, 0.9 );
 }
 
-// Tone-mapped colour (DLSS without IsHDR); motion as Ghost of Tsushima stores it: this frame's position minus the last one's in
+// Tone-mapped color (DLSS without IsHDR); motion as Ghost of Tsushima stores it: this frame's position minus the last one's in
 // texture units, both without jitter (DLSS's MV scale is minus the render size)
 ScenePsOut scenePs ( SceneVsOut i )
 {
 	const float2	current = i.currentClip.xy / i.currentClip.w;
 	const float2	previous = i.previousClip.xy / i.previousClip.w;
 
-	const float3	light = sceneColour ( i.worldPosition, i.localPosition );
+	const float3	light = sceneColor ( i.worldPosition, i.localPosition );
 
 	ScenePsOut	o;
-	o.colour = float4 ( light / ( 1 + light ), 1 );
+	o.color = float4 ( light / ( 1 + light ), 1 );
 	o.motion = ( current - previous ) * float2 ( 0.5, -0.5 );
 	return o;
 }
@@ -245,7 +245,7 @@ cbuffer PassArguments : register ( b0 )
 	uint4	rowY;			// csAnalyse: the rows whose brightness goes to rows
 };
 
-Texture2D<float4>			cColour : register ( t0 );
+Texture2D<float4>			cColor : register ( t0 );
 Texture2D<float>			cDepth : register ( t1 );
 Texture2D<float2>			cMotion : register ( t2 );
 Texture2D<float2>			cHistory : register ( t3 );
@@ -297,7 +297,7 @@ void csSum ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		uint4		bits = 0;
 		switch ( what )
 		{
-			case 0:		bits = asuint ( cColour.Load ( p ) ); break;
+			case 0:		bits = asuint ( cColor.Load ( p ) ); break;
 			case 1:		bits.x = asuint ( cDepth.Load ( p ) ); break;
 			case 2:		bits.xy = asuint ( cMotion.Load ( p ) ); break;
 			case 3:		bits.xy = asuint ( cHistory.Load ( p ) ); break;
@@ -367,7 +367,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	{
 		const float4	s = cShown.Load ( int3 ( id.xy, 0 ) );
 		const uint2		at = min ( uint2 ( ( float2 ( id.xy ) + 0.5 ) * float2 ( inputSize ) / float2 ( displaySize ) ), inputSize - 1 );
-		const float4	input = cColour.Load ( int3 ( at, 0 ) );
+		const float4	input = cColor.Load ( int3 ( at, 0 ) );
 		const float		brightness = dot ( max ( s.rgb, 0 ), float3 ( 0.2126, 0.7152, 0.0722 ) );
 		const float3	difference = abs ( s.rgb - input.rgb );
 
@@ -495,7 +495,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	}
 
 	constexpr UINT			slotCount = 2;
-	constexpr DXGI_FORMAT	colourFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+	constexpr DXGI_FORMAT	colorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 	constexpr DXGI_FORMAT	motionFormat = DXGI_FORMAT_R16G16_FLOAT;
 	constexpr DWORD			gpuWaitMs = 10000;
 	constexpr int			maxShift = 32;
@@ -506,19 +506,19 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	// The cells of the results buffer
 	enum Cell : UINT
 	{
-		colourBefore, depthBefore, motionBefore, historyAtStart, depthHistoryAtStart, waterBefore,
-		colourAfter, depthAfter, motionAfter, historyAfter, depthHistoryAfter, waterAfter,
+		colorBefore, depthBefore, motionBefore, historyAtStart, depthHistoryAtStart, waterBefore,
+		colorAfter, depthAfter, motionAfter, historyAfter, depthHistoryAfter, waterAfter,
 		unwritten, brightness, differing, samples, waterFloor, waterMismatch, keptFloor, keptMismatch, cellCount
 	};
 
 	// What csSum reads, as its switch numbers them
-	enum class Image : UINT { colour, depth, motion, history, waterBefore, waterAfter, depthHistory };
+	enum class Image : UINT { color, depth, motion, history, waterBefore, waterAfter, depthHistory };
 
 	// The shader-visible heap: the compute table is all of it, the water table starts at motion, the compose table at shown
-	enum Descriptor : UINT { colourSrv, depthSrv, motionSrv, historySrv, waterBeforeSrv, waterAfterSrv, shownSrv, depthHistorySrv, resultsUav, rowsUav, shownUav, motionUav,
+	enum Descriptor : UINT { colorSrv, depthSrv, motionSrv, historySrv, waterBeforeSrv, waterAfterSrv, shownSrv, depthHistorySrv, resultsUav, rowsUav, shownUav, motionUav,
 							 descriptorCount };
 
-	enum TargetView : UINT { colourRtv = 3, motionRtv, historyRtv, waterBeforeRtv, waterAfterRtv, targetViewCount };
+	enum TargetView : UINT { colorRtv = 3, motionRtv, historyRtv, waterBeforeRtv, waterAfterRtv, targetViewCount };
 
 	struct FrameConstants
 	{
@@ -577,7 +577,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	enum class CheckId : size_t
 	{
 		ngxStarts, featureCreated, evaluated, deviceKept, presented, sequenceDone,
-		colourKept, depthKept, motionKept, historyKept, depthHistoryKept, historyAfterFrame, depthHistoryAfterFrame,
+		colorKept, depthKept, motionKept, historyKept, depthHistoryKept, historyAfterFrame, depthHistoryAfterFrame,
 		drawAfterEvaluate, computeAfterEvaluate, waterVectors, keptCompute, outputWritten, notBlack, followsCamera, count
 	};
 
@@ -588,7 +588,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		"the device was never removed",
 		"every frame presented",
 		"the whole mode sequence ran",
-		"the app's colour input holds what the app wrote, after the evaluate",
+		"the app's color input holds what the app wrote, after the evaluate",
 		"the app's depth holds what the app wrote, after the evaluate",
 		"the app's motion vectors hold what the app wrote, after the evaluate",
 		"the app's history (last frame's vectors) holds what it held, after the evaluate",
@@ -726,7 +726,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	// alias their render targets
 	struct SizeImages
 	{
-		ComPtr<ID3D12Resource>	colour;
+		ComPtr<ID3D12Resource>	color;
 		ComPtr<ID3D12Resource>	depth;
 		ComPtr<ID3D12Resource>	motion;
 		ComPtr<ID3D12Resource>	history;
@@ -765,7 +765,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 	struct Evaluation
 	{
 		ID3D12GraphicsCommandList*	list = nullptr;
-		ID3D12Resource*				colour = nullptr;
+		ID3D12Resource*				color = nullptr;
 		ID3D12Resource*				depth = nullptr;
 		ID3D12Resource*				motion = nullptr;
 		ID3D12Resource*				output = nullptr;
@@ -905,7 +905,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 		bool evaluate ( const Evaluation& e, std::string& why ) override
 		{
-			parameters->Set ( NVSDK_NGX_Parameter_Color, e.colour );
+			parameters->Set ( NVSDK_NGX_Parameter_Color, e.color );
 			parameters->Set ( NVSDK_NGX_Parameter_Output, e.output );
 			parameters->Set ( NVSDK_NGX_Parameter_Depth, e.depth );
 			parameters->Set ( NVSDK_NGX_Parameter_MotionVectors, e.motion );
@@ -922,9 +922,9 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			parameters->Set ( NVSDK_NGX_Parameter_FrameTimeDeltaInMsec, 1000.0f / framesPerSecond );
 			if ( isRayReconstruction )
 			{
-				// The scene has no G-buffer: its colour stands in for the albedos and the normals
+				// The scene has no G-buffer: its color stands in for the albedos and the normals
 				for ( const auto* key : { "DLSS.Input.DiffuseAlbedo", "DLSS.Input.SpecularAlbedo", NVSDK_NGX_Parameter_GBuffer_Normals } )
-					parameters->Set ( key, e.colour );
+					parameters->Set ( key, e.color );
 				parameters->Set ( "WorldToViewMatrix", static_cast<void*> ( const_cast<float*> ( e.view.data () ) ) );
 				parameters->Set ( "ViewToClipMatrix", static_cast<void*> ( const_cast<float*> ( e.viewToClip.data () ) ) );
 			}
@@ -1220,13 +1220,13 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 			// Frame Generation reads them at the present, when the app's images are elsewhere: copies
 			const auto		lifecycle = settings.isFrameGenerated ? sl::eOnlyValidNow : lifecycleOf ( settings.tags );
-			sl::Resource	colour ( sl::ResourceType::eTex2d, e.colour, nullptr, nullptr, uint32_t ( e.inputState ) );
+			sl::Resource	color ( sl::ResourceType::eTex2d, e.color, nullptr, nullptr, uint32_t ( e.inputState ) );
 			sl::Resource	depth ( sl::ResourceType::eTex2d, e.depth, nullptr, nullptr, uint32_t ( e.inputState ) );
 			sl::Resource	motion ( sl::ResourceType::eTex2d, e.motion, nullptr, nullptr, uint32_t ( e.inputState ) );
 			sl::Resource	output ( sl::ResourceType::eTex2d, e.output, nullptr, nullptr, uint32_t ( D3D12_RESOURCE_STATE_UNORDERED_ACCESS ) );
 			const sl::Extent	render { 0, 0, e.renderWidth, e.renderHeight };
 			const sl::Extent	display { 0, 0, e.displayWidth, e.displayHeight };
-			const sl::ResourceTag	tags[] = { sl::ResourceTag ( &colour, sl::kBufferTypeScalingInputColor, lifecycle, &render ),
+			const sl::ResourceTag	tags[] = { sl::ResourceTag ( &color, sl::kBufferTypeScalingInputColor, lifecycle, &render ),
 											   sl::ResourceTag ( &depth, sl::kBufferTypeDepth, lifecycle, &render ),
 											   sl::ResourceTag ( &motion, sl::kBufferTypeMotionVectors, lifecycle, &render ),
 											   sl::ResourceTag ( &output, sl::kBufferTypeScalingOutputColor, sl::eValidUntilPresent, &display ) };
@@ -1251,7 +1251,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 				const sl::ResourceTag	hudless ( &output, sl::kBufferTypeHUDLessColor, sl::eOnlyValidNow, &display );
 				if ( ( r = reinterpret_cast<SetTag*> ( streamline.setTag ) ( viewport, &hudless, 1, e.list ) ) != sl::Result::eOk )
 				{
-					why = format ( "slSetTag ( HUD-less colour ) returned %s", streamlineResult ( r ) );
+					why = format ( "slSetTag ( HUD-less color ) returned %s", streamlineResult ( r ) );
 					return false;
 				}
 			}
@@ -1741,7 +1741,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			return SUCCEEDED ( device->CreateComputePipelineState ( &desc, IID_PPV_ARGS ( &out ) ) );
 		};
 
-		if ( ! graphics ( sceneSignature.Get (), sceneVs.Get (), scenePs.Get (), { colourFormat, motionFormat }, true, scenePipeline )
+		if ( ! graphics ( sceneSignature.Get (), sceneVs.Get (), scenePs.Get (), { colorFormat, motionFormat }, true, scenePipeline )
 			 || ! graphics ( waterSignature.Get (), fullscreenVs.Get (), waterPs.Get (), { motionFormat }, false, waterPipeline )
 			 || ! graphics ( composeSignature.Get (), fullscreenVs.Get (), composePs.Get (), { chainDesc.Format }, false, composePipeline )
 			 || ! computePipeline ( csClear.Get (), clearPipeline ) || ! computePipeline ( csSum.Get (), sumPipeline )
@@ -1776,7 +1776,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		const auto					rowsBytes = UINT64 ( rowCount ) * displayWidth * sizeof ( float );
 
 		const auto	uploadDesc = bufferDesc ( uploadSlotSize * slotCount, D3D12_RESOURCE_FLAG_NONE );
-		const auto	shownDesc = textureDesc ( displayWidth, displayHeight, colourFormat, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS );
+		const auto	shownDesc = textureDesc ( displayWidth, displayHeight, colorFormat, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS );
 		const auto	resultsDesc = bufferDesc ( resultsSize, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS );
 		const auto	rowsDesc = bufferDesc ( rowsBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS );
 		const auto	readbackDesc = bufferDesc ( resultsSize + rowsBytes, D3D12_RESOURCE_FLAG_NONE );
@@ -1806,7 +1806,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 		// One heap for the images of the largest size, each at its own place
 		const D3D12_RESOURCE_DESC	largest[] = {
-			textureDesc ( displayWidth, displayHeight, colourFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ),
+			textureDesc ( displayWidth, displayHeight, colorFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ),
 			textureDesc ( displayWidth, displayHeight, depthFormat, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL ),
 			textureDesc ( displayWidth, displayHeight, motionFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS ),
 			textureDesc ( displayWidth, displayHeight, motionFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ),
@@ -1888,7 +1888,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 		const auto	w = m.width;
 		const auto	h = m.height;
-		if ( ! place ( 0, textureDesc ( w, h, colourFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ), D3D12_RESOURCE_STATE_RENDER_TARGET, images.colour, L"dlss bench colour" )
+		if ( ! place ( 0, textureDesc ( w, h, colorFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ), D3D12_RESOURCE_STATE_RENDER_TARGET, images.color, L"dlss bench color" )
 			 || ! place ( 1, textureDesc ( w, h, depthFormat, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL ), D3D12_RESOURCE_STATE_DEPTH_WRITE, images.depth, L"dlss bench depth" )
 			 || ! place ( 2, textureDesc ( w, h, motionFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS ), D3D12_RESOURCE_STATE_RENDER_TARGET,
 						   images.motion, L"dlss bench motion" )
@@ -1900,7 +1900,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC	r32 { DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, D3D12_SRV_DIMENSION_TEXTURE2D, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING };
 		r32.Texture2D.MipLevels = 1;
-		device->CreateShaderResourceView ( images.colour.Get (), nullptr, cpuDescriptor ( colourSrv ) );
+		device->CreateShaderResourceView ( images.color.Get (), nullptr, cpuDescriptor ( colorSrv ) );
 		device->CreateShaderResourceView ( images.depth.Get (), &r32, cpuDescriptor ( depthSrv ) );
 		device->CreateShaderResourceView ( images.motion.Get (), nullptr, cpuDescriptor ( motionSrv ) );
 		device->CreateShaderResourceView ( images.history.Get (), nullptr, cpuDescriptor ( historySrv ) );
@@ -1908,7 +1908,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		device->CreateShaderResourceView ( images.waterAfter.Get (), nullptr, cpuDescriptor ( waterAfterSrv ) );
 		device->CreateShaderResourceView ( images.depthHistory.Get (), &r32, cpuDescriptor ( depthHistorySrv ) );
 
-		device->CreateRenderTargetView ( images.colour.Get (), nullptr, rtv ( colourRtv ) );
+		device->CreateRenderTargetView ( images.color.Get (), nullptr, rtv ( colorRtv ) );
 		device->CreateRenderTargetView ( images.motion.Get (), nullptr, rtv ( motionRtv ) );
 		device->CreateRenderTargetView ( images.history.Get (), nullptr, rtv ( historyRtv ) );
 		device->CreateRenderTargetView ( images.waterBefore.Get (), nullptr, rtv ( waterBeforeRtv ) );
@@ -2043,7 +2043,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 
 		// The scene
 		{
-			const D3D12_CPU_DESCRIPTOR_HANDLE	targets[] { rtv ( colourRtv ), rtv ( motionRtv ) };
+			const D3D12_CPU_DESCRIPTOR_HANDLE	targets[] { rtv ( colorRtv ), rtv ( motionRtv ) };
 			constexpr float						background[ 4 ] { 0.02f, 0.02f, 0.025f, 1.0f };
 			list->ClearRenderTargetView ( targets[ 0 ], background, 0, nullptr );
 			list->ClearRenderTargetView ( targets[ 1 ], zero, 0, nullptr );
@@ -2063,7 +2063,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 				list->DrawInstanced ( o[ 2 ], 1, 0, 0 );
 			}
 
-			const D3D12_RESOURCE_BARRIER	b[] { transition ( images.colour.Get (), D3D12_RESOURCE_STATE_RENDER_TARGET, readable ),
+			const D3D12_RESOURCE_BARRIER	b[] { transition ( images.color.Get (), D3D12_RESOURCE_STATE_RENDER_TARGET, readable ),
 											  transition ( images.motion.Get (), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_UNORDERED_ACCESS ),
 											  transition ( images.depth.Get (), D3D12_RESOURCE_STATE_DEPTH_WRITE, readable ) };
 			list->ResourceBarrier ( UINT ( std::size ( b ) ), b );
@@ -2080,7 +2080,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			list->ResourceBarrier ( 1, &b );
 		}
 
-		sum ( Image::colour, colourBefore, w, h );
+		sum ( Image::color, colorBefore, w, h );
 		sum ( Image::depth, depthBefore, w, h );
 		sum ( Image::motion, motionBefore, w, h );
 
@@ -2127,7 +2127,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		// A new mode's first frame evaluates with Reset (unless -dlss-no-reset); the direct NGX path creates its feature in this list first
 		Evaluation	e;
 		e.list = list.Get ();
-		e.colour = images.colour.Get ();
+		e.color = images.color.Get ();
 		e.depth = images.depth.Get ();
 		e.motion = images.motion.Get ();
 		e.output = shown.Get ();
@@ -2197,7 +2197,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 		list->SetComputeRootDescriptorTable ( 1, gpuDescriptor ( 0 ) );
 		list->SetComputeRootShaderResourceView ( 2, uploadAddress + inverseOffset );
 		list->SetComputeRootShaderResourceView ( 3, waterPrevious->GetGPUVirtualAddress () );
-		sum ( Image::colour, colourAfter, w, h );
+		sum ( Image::color, colorAfter, w, h );
 		sum ( Image::depth, depthAfter, w, h );
 		sum ( Image::motion, motionAfter, w, h );
 		sum ( Image::history, historyAfter, w, h );
@@ -2232,7 +2232,7 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 											  transition ( images.depth.Get (), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE ),
 											  transition ( images.depthHistory.Get (), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE ),
 											  transition ( waterPrevious.Get (), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE ),
-											  transition ( images.colour.Get (), readable, D3D12_RESOURCE_STATE_RENDER_TARGET ),
+											  transition ( images.color.Get (), readable, D3D12_RESOURCE_STATE_RENDER_TARGET ),
 											  transition ( images.waterBefore.Get (), readable, D3D12_RESOURCE_STATE_RENDER_TARGET ),
 											  transition ( images.waterAfter.Get (), readable, D3D12_RESOURCE_STATE_RENDER_TARGET ) };
 			list->ResourceBarrier ( UINT ( std::size ( b ) ), b );
@@ -2341,14 +2341,14 @@ void csAnalyse ( uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex )
 			note ( id, &r, c[ expected ] == c[ got ], format ( "expected checksum %08X, got %08X", c[ expected ], c[ got ] ) );
 		};
 
-		same ( CheckId::colourKept, colourBefore, colourAfter );
+		same ( CheckId::colorKept, colorBefore, colorAfter );
 		same ( CheckId::depthKept, depthBefore, depthAfter );
 		same ( CheckId::motionKept, motionBefore, motionAfter );
 		same ( CheckId::historyKept, historyAtStart, historyAfter );
 		same ( CheckId::depthHistoryKept, depthHistoryAtStart, depthHistoryAfter );
 		same ( CheckId::drawAfterEvaluate, waterBefore, waterAfter );
-		note ( CheckId::computeAfterEvaluate, &r, c[ colourBefore ] == c[ colourAfter ] && c[ depthBefore ] == c[ depthAfter ] && c[ motionBefore ] == c[ motionAfter ],
-			   "its checksums of colour, depth and vectors differ from the same pass's before the evaluate" );
+		note ( CheckId::computeAfterEvaluate, &r, c[ colorBefore ] == c[ colorAfter ] && c[ depthBefore ] == c[ depthAfter ] && c[ motionBefore ] == c[ motionAfter ],
+			   "its checksums of color, depth and vectors differ from the same pass's before the evaluate" );
 
 		// New images start their history cleared
 		if ( previous.has_value () && ! r.isFresh && previous->frame + 1 == r.frame )
