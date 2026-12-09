@@ -29,7 +29,7 @@ float3 pq_inverse_eotf(float3 col) // 1.0 = 10000 nits here
 	const float PQ_c2 = 18.8515625;
 	const float PQ_c3 = 18.6875;
 
-	float3 col_pow_m1 = pow(col, PQ_m1.xxx);
+	float3 col_pow_m1 = pow(abs(col), PQ_m1.xxx);
 
 	return pow((PQ_c1 + PQ_c2 * col_pow_m1) / (1.f + PQ_c3 * col_pow_m1), PQ_m2.xxx);
 }
@@ -58,7 +58,7 @@ float3 hlg_inverse_eotf(float3 col)
 // BT.709/sRGB primaries + linear
 float3 to_scrgb(float3 col) // 1.0 = 80 nits in scRGB
 {
-	col = pow(col, 2.2.xxx);
+	col = pow(abs(col), 2.2.xxx);
 	col = col * hdr_overlay_brightness / 80.0;
 
 	return col;
@@ -67,7 +67,7 @@ float3 to_scrgb(float3 col) // 1.0 = 80 nits in scRGB
 // BT.2020 primaries + PQ transfer function
 float3 to_hdr10_pq(float3 col)
 {
-	col = pow(col, 2.2.xxx);
+	col = pow(abs(col), 2.2.xxx);
 	col = bt709_to_bt2020(col);
 	col = col * hdr_overlay_brightness / 10000.0;
 	col = pq_inverse_eotf(col);
@@ -78,7 +78,7 @@ float3 to_hdr10_pq(float3 col)
 // BT.2020 primaries + HLG transfer function
 float3 to_hdr10_hlg(float3 col)
 {
-	col = pow(col, 2.2.xxx);
+	col = pow(abs(col), 2.2.xxx);
 	col = bt709_to_bt2020(col);
 	col = col * hdr_overlay_brightness /  1000.0;
 	col = hlg_inverse_eotf(col);
