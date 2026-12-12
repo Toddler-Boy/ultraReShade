@@ -9,6 +9,7 @@
 #include "state_block.hpp"
 #include "ultra_effect_settings.hpp"
 #include "ultra_host_api.hpp"
+#include "ultra_screenshot_sdr.hpp"
 #include "ultra_splash.hpp"
 #include <atomic>
 #include <thread>
@@ -237,6 +238,7 @@ namespace reshade
 		void render_technique(technique &technique, api::command_list *cmd_list, api::resource back_buffer_resource, api::resource_view back_buffer_rtv, api::resource_view back_buffer_rtv_srgb, size_t permutation_index);
 
 		[[nodiscard]] bool has_screenshot_folder();
+		[[nodiscard]] bool has_hdr_game_formats();
 		void update_texture(texture &texture, uint32_t width, uint32_t height, uint32_t depth, const void *pixels);
 
 		void reset_uniform_value(uniform &variable);
@@ -379,6 +381,9 @@ namespace reshade
 		unsigned int _screenshot_key_data[4] = {};
 		std::filesystem::path _screenshot_path; // From ultraGame's settings, absolute; empty: no screenshots, for the reason below (logged at the first one asked for)
 		std::string _screenshot_path_problem;
+		ultra::HdrGameFormats _hdr_game_formats = ultra::HdrGameFormats::hdrAndSdr; // From ultraGame's settings, valid while the problem below is empty
+		std::string _hdr_game_formats_problem; // Why the setting is unusable: no screenshot of an HDR game is written, the reason logged once
+		bool _hdr_game_formats_problem_told = false;
 
 		bool _should_save_screenshot = false;
 		std::atomic<bool> _last_screenshot_save_successful = true;

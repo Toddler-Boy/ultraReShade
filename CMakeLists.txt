@@ -294,6 +294,8 @@ set(RESHADE_SOURCE
   source/ultra_process_exit.cpp
   source/ultra_process_exit.hpp
   source/ultra_resource_ids.cpp
+  source/ultra_screenshot_sdr.cpp
+  source/ultra_screenshot_sdr.hpp
   source/ultra_splash.cpp
   source/ultra_splash.hpp
   source/ultra_version.cpp

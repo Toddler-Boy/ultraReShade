@@ -24,7 +24,9 @@
 #include "ultra_home.hpp"
 #include <reshade_ultra_json.hpp>
 #include <set>
+#include <cerrno> // errno
 #include <cmath> // std::abs, std::fmod
+#include <system_error> // std::error_code, std::generic_category
 #include <cctype> // std::toupper
 #include <cstdio> // std::snprintf
 #include <cstdlib> // std::malloc, std::rand, std::strtod, std::strtol
@@ -907,6 +909,33 @@ static std::filesystem::path screenshot_folder(const reshade::ini_file &config, 
 	return folder / name;
 }
 
+// ultraGame's setting for the files a screenshot of an HDR game becomes (its settings.json 'screenshots/hdrGameFormats'); problem says why when it is unusable
+static reshade::ultra::HdrGameFormats hdr_game_formats(const reshade::ini_file &config, std::string &problem)
+{
+	const reshade::json::value *const section = config.app_member("screenshots");
+	if (ReShadeJsonGetType(section) != reshade::json::type::object)
+	{
+		problem = "'screenshots' is missing from ultraGame's settings or no object";
+		return {};
+	}
+
+	const char *text = nullptr;
+	size_t length = 0;
+	if (!ReShadeJsonGetString(ReShadeJsonFind(section, "hdrGameFormats"), &text, &length))
+	{
+		problem = "screenshots/hdrGameFormats in ultraGame's settings is missing or no text";
+		return {};
+	}
+
+	const std::optional<reshade::ultra::HdrGameFormats> formats = reshade::ultra::hdrGameFormatsOf(std::string_view(text, length));
+	if (!formats)
+	{
+		problem = "screenshots/hdrGameFormats '" + std::string(text, length) + "' in ultraGame's settings is none of hdr, sdr, hdrAndSdr";
+		return {};
+	}
+	return *formats;
+}
+
 void reshade::runtime::load_config()
 {
 	const ini_file &config = global_config();
@@ -933,6 +962,9 @@ void reshade::runtime::load_config()
 
 	_screenshot_path_problem.clear();
 	_screenshot_path = screenshot_folder(config, _screenshot_path_problem);
+	_hdr_game_formats_problem.clear();
+	_hdr_game_formats_problem_told = false;
+	_hdr_game_formats = hdr_game_formats(config, _hdr_game_formats_problem);
 
 #if RESHADE_GUI
 	load_config_gui(config);
@@ -4259,6 +4291,17 @@ void reshade::runtime::render_technique(technique &tech, api::command_list *cmd_
 	invoke_addon_event<addon_event::reshade_render_technique>(const_cast<runtime *>(this), api::effect_technique { reinterpret_cast<uintptr_t>(&tech) }, cmd_list, back_buffer_rtv, back_buffer_rtv_srgb);
 }
 
+bool reshade::runtime::has_hdr_game_formats()
+{
+	if (_hdr_game_formats_problem.empty())
+		return true;
+
+	if (!_hdr_game_formats_problem_told)
+		log::message(log::level::error, "No screenshot of an HDR game is written: %s.", _hdr_game_formats_problem.c_str());
+	_hdr_game_formats_problem_told = true;
+	return false;
+}
+
 bool reshade::runtime::has_screenshot_folder()
 {
 	if (!_screenshot_path.empty())
@@ -4528,8 +4571,16 @@ void reshade::runtime::save_screenshot()
 	if (!has_screenshot_folder())
 		return;
 
-	// No tonemapping is implemented, so an HDR back buffer is saved as a 16-bit PNG in BT.2100
-	const bool is_hdr = _back_buffer_format == api::format::r16g16b16a16_float || _back_buffer_color_space == api::color_space::hdr10_pq;
+	// An HDR back buffer is saved as a 16-bit PNG in BT.2100, as an 8-bit SDR PNG, or as both (screenshots/hdrGameFormats)
+	const bool is_float = _back_buffer_format == api::format::r16g16b16a16_float;
+	const bool is_hlg = !is_float && _back_buffer_color_space == api::color_space::hdr10_hlg;
+	const bool is_hdr = is_float || is_hlg || _back_buffer_color_space == api::color_space::hdr10_pq;
+
+	if (is_hdr && !has_hdr_game_formats())
+		return;
+
+	const bool wants_hdr_file = !is_hdr || ultra::wantsHdrFile(_hdr_game_formats);
+	const bool wants_sdr_file = is_hdr && ultra::wantsSdrFile(_hdr_game_formats);
 
 	// The count keeps apart two screenshots of one second
 	char timestamp[32];
@@ -4538,9 +4589,15 @@ void reshade::runtime::save_screenshot()
 		struct tm tm; localtime_s(&tm, &t);
 		std::snprintf(timestamp, std::size(timestamp), "%.4d-%.2d-%.2d %.2d-%.2d-%.2d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
 	}
-	const std::filesystem::path screenshot_path = _screenshot_path / std::filesystem::u8path(g_target_executable_path.stem().u8string() + ' ' + timestamp + '_' + std::to_string(_screenshot_count) + ".png");
+	const std::string name = g_target_executable_path.stem().u8string() + ' ' + timestamp + '_' + std::to_string(_screenshot_count);
+	const std::filesystem::path hdr_path = _screenshot_path / std::filesystem::u8path(name + ".png");
+	const std::filesystem::path sdr_path = _screenshot_path / std::filesystem::u8path(name + " SDR.png");
+	const std::filesystem::path &screenshot_path = wants_hdr_file ? hdr_path : sdr_path;
 
-	log::message(log::level::info, "Saving screenshot to '%s'.", screenshot_path.u8string().c_str());
+	if (wants_hdr_file)
+		log::message(log::level::info, "Saving screenshot to '%s'.", hdr_path.u8string().c_str());
+	if (wants_sdr_file)
+		log::message(log::level::info, "Saving screenshot to '%s'.", sdr_path.u8string().c_str());
 
 	_last_screenshot_save_successful = true;
 
@@ -4549,12 +4606,12 @@ void reshade::runtime::save_screenshot()
 			_back_buffer_resolved != 0 ? _back_buffer_resolved : _swapchain->get_current_back_buffer(),
 			_back_buffer_resolved != 0 ? api::resource_usage::render_target : api::resource_usage::present,
 			pixels.data(),
-			is_hdr ? (_back_buffer_format == api::format::r16g16b16a16_float ? api::format::r16g16b16_float : api::format::r16g16b16_unorm) : api::format::r8g8b8a8_unorm))
+			is_hdr ? (is_float ? api::format::r16g16b16_float : api::format::r16g16b16_unorm) : api::format::r8g8b8a8_unorm))
 	{
 		_last_screenshot_file = screenshot_path;
 		_screenshots_saving++;
 
-		_worker_threads.emplace_back([this, is_hdr, screenshot_path, pixels = std::move(pixels)]() mutable {
+		_worker_threads.emplace_back([this, is_hdr, is_float, is_hlg, wants_hdr_file, wants_sdr_file, hdr_path, sdr_path, pixels = std::move(pixels)]() mutable {
 				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
 			// Remove alpha channel
@@ -4566,95 +4623,127 @@ void reshade::runtime::save_screenshot()
 			// Create screenshot directory if it does not exist
 			std::error_code ec;
 			_screenshot_directory_creation_successful = true;
-			if (!std::filesystem::exists(screenshot_path.parent_path(), ec))
-				if (!(_screenshot_directory_creation_successful = std::filesystem::create_directories(screenshot_path.parent_path(), ec)))
-					log::message(log::level::error, "Failed to create screenshot directory '%s' with error code %d!", screenshot_path.parent_path().u8string().c_str(), ec.value());
+			if (!std::filesystem::exists(hdr_path.parent_path(), ec))
+				if (!(_screenshot_directory_creation_successful = std::filesystem::create_directories(hdr_path.parent_path(), ec)))
+					log::message(log::level::error, "Failed to create screenshot directory '%s' with error code %d!", hdr_path.parent_path().u8string().c_str(), ec.value());
 
-			// Default to a save failure unless it is reported to succeed below
-			bool save_success = false;
+			// Writes one file through the encoder (given stb's write callback and the file); logs why when it fails
+			const auto write_file = [](const std::filesystem::path &path, const auto &encode) -> bool {
+				FILE *const file = _wfsopen(path.c_str(), L"wb", SH_DENYNO);
+				if (file == nullptr)
+				{
+					log::message(log::level::error, "Failed to write screenshot to '%s': the file cannot be opened (%s)!", path.u8string().c_str(), std::error_code(errno, std::generic_category()).message().c_str());
+					return false;
+				}
 
-			if (FILE *const file = _wfsopen(screenshot_path.c_str(), L"wb", SH_DENYNO))
-			{
 				const auto write_callback = [](void *context, void *data, int size) {
 					fwrite(data, 1, size, static_cast<FILE *>(context));
 				};
 
-				if (!is_hdr)
+				const bool is_encoded = encode(write_callback, file);
+				const bool is_written = ferror(file) == 0;
+				fclose(file);
+
+				if (!is_encoded)
+					log::message(log::level::error, "Failed to write screenshot to '%s': the PNG could not be encoded!", path.u8string().c_str());
+				else if (!is_written)
+					log::message(log::level::error, "Failed to write screenshot to '%s': the file could not be written, the drive may be full!", path.u8string().c_str());
+				return is_encoded && is_written;
+			};
+
+			// The file the add-on takes its name from (the HDR one, else the SDR one) and all of them
+			bool is_primary_saved = false;
+			bool is_everything_saved = true;
+
+			if (!is_hdr)
+			{
+				is_primary_saved = write_file(hdr_path, [&](stbi_write_func *write_callback, void *file) {
+					return stbi_write_png_to_func(write_callback, file, _width, _height, comp, pixels.data(), 0) != 0;
+				});
+				is_everything_saved = is_primary_saved;
+			}
+			else
+			{
+				if (is_float)
 				{
-					save_success = stbi_write_png_to_func(write_callback, file, _width, _height, comp, pixels.data(), 0) != 0;
-				}
-				else
-				{
-					if (_back_buffer_format == api::format::r16g16b16a16_float)
+					for (size_t i = 0; i < static_cast<size_t>(_width) * static_cast<size_t>(_height); ++i)
 					{
-						for (size_t i = 0; i < static_cast<size_t>(_width) * static_cast<size_t>(_height); ++i)
-						{
-							uint16_t *const pixel = reinterpret_cast<uint16_t *>(pixels.data()) + i * 3;
-							alignas(16) uint16_t result[4] = { pixel[0], pixel[1], pixel[2] };
+						uint16_t *const pixel = reinterpret_cast<uint16_t *>(pixels.data()) + i * 3;
+						alignas(16) uint16_t result[4] = { pixel[0], pixel[1], pixel[2] };
 
-							// Convert 16-bit floating point values to 32-bit floating point
-							auto rgba_float_srgb = cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(result)));
+						// Convert 16-bit floating point values to 32-bit floating point
+						auto rgba_float_srgb = cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(result)));
 
-							// Convert BT.709/sRGB to BT.2020 primaries
-							auto rgba_float_bt2100 = _mm_max_ps(_mm_setzero_ps(),
-								_mm_add_ps(_mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b00000000), _mm_setr_ps(0.627403914928436279296875f,     0.069097287952899932861328125f,    0.01639143936336040496826171875f, 0.0f)),
-								_mm_add_ps(_mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b01010101), _mm_setr_ps(0.3292830288410186767578125f,    0.9195404052734375f,               0.08801330626010894775390625f,    0.0f)),
-								           _mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b10101010), _mm_setr_ps(0.0433130674064159393310546875f, 0.011362315155565738677978515625f, 0.895595252513885498046875f,      0.0f)))));
+						// Convert BT.709/sRGB to BT.2020 primaries
+						auto rgba_float_bt2100 = _mm_max_ps(_mm_setzero_ps(),
+							_mm_add_ps(_mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b00000000), _mm_setr_ps(0.627403914928436279296875f,     0.069097287952899932861328125f,    0.01639143936336040496826171875f, 0.0f)),
+							_mm_add_ps(_mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b01010101), _mm_setr_ps(0.3292830288410186767578125f,    0.9195404052734375f,               0.08801330626010894775390625f,    0.0f)),
+							           _mm_mul_ps(_mm_shuffle_ps(rgba_float_srgb, rgba_float_srgb, 0b10101010), _mm_setr_ps(0.0433130674064159393310546875f, 0.011362315155565738677978515625f, 0.895595252513885498046875f,      0.0f)))));
 
-							// Convert linear to PQ
-							// PQ constants as per Rec. ITU-R BT.2100-3 Table 4
-							const float PQ_m1 = 0.1593017578125f;
-							const float PQ_m2 = 78.84375f;
-							const float PQ_c1 = 0.8359375f;
-							const float PQ_c2 = 18.8515625f;
-							const float PQ_c3 = 18.6875f;
+						// Convert linear to PQ
+						// PQ constants as per Rec. ITU-R BT.2100-3 Table 4
+						const float PQ_m1 = 0.1593017578125f;
+						const float PQ_m2 = 78.84375f;
+						const float PQ_c1 = 0.8359375f;
+						const float PQ_c2 = 18.8515625f;
+						const float PQ_c3 = 18.6875f;
 
-							auto rgba_float_bt2100_pq = _mm_div_ps(rgba_float_bt2100, _mm_set_ps1(125.0f));
-							alignas(16) float temp[4];
-							_mm_store_ps(temp, rgba_float_bt2100_pq);
-							rgba_float_bt2100_pq = _mm_setr_ps(std::powf(temp[0], PQ_m1), std::powf(temp[1], PQ_m1), std::powf(temp[2], PQ_m1), 0.0f);
-							rgba_float_bt2100_pq = _mm_div_ps(_mm_add_ps(_mm_mul_ps(_mm_set_ps1(PQ_c2), rgba_float_bt2100_pq), _mm_set_ps1(PQ_c1)), _mm_add_ps(_mm_mul_ps(_mm_set_ps1(PQ_c3), rgba_float_bt2100_pq), _mm_set_ps1(1.0f)));
-							_mm_store_ps(temp, rgba_float_bt2100_pq);
-							rgba_float_bt2100_pq = _mm_setr_ps(std::powf(temp[0], PQ_m2), std::powf(temp[1], PQ_m2), std::powf(temp[2], PQ_m2), 0.0f);
+						auto rgba_float_bt2100_pq = _mm_div_ps(rgba_float_bt2100, _mm_set_ps1(125.0f));
+						alignas(16) float temp[4];
+						_mm_store_ps(temp, rgba_float_bt2100_pq);
+						rgba_float_bt2100_pq = _mm_setr_ps(std::powf(temp[0], PQ_m1), std::powf(temp[1], PQ_m1), std::powf(temp[2], PQ_m1), 0.0f);
+						rgba_float_bt2100_pq = _mm_div_ps(_mm_add_ps(_mm_mul_ps(_mm_set_ps1(PQ_c2), rgba_float_bt2100_pq), _mm_set_ps1(PQ_c1)), _mm_add_ps(_mm_mul_ps(_mm_set_ps1(PQ_c3), rgba_float_bt2100_pq), _mm_set_ps1(1.0f)));
+						_mm_store_ps(temp, rgba_float_bt2100_pq);
+						rgba_float_bt2100_pq = _mm_setr_ps(std::powf(temp[0], PQ_m2), std::powf(temp[1], PQ_m2), std::powf(temp[2], PQ_m2), 0.0f);
 
-							// Convert to integers and pack into 16-bit range
-							_mm_storel_epi64(reinterpret_cast<__m128i *>(result), _mm_packus_epi32(_mm_cvtps_epi32(_mm_mul_ps(rgba_float_bt2100_pq, _mm_set_ps1(65536.0f))), _mm_setzero_si128()));
+						// Convert to integers and pack into 16-bit range
+						_mm_storel_epi64(reinterpret_cast<__m128i *>(result), _mm_packus_epi32(_mm_cvtps_epi32(_mm_mul_ps(rgba_float_bt2100_pq, _mm_set_ps1(65536.0f))), _mm_setzero_si128()));
 
-							pixel[0] = result[0];
-							pixel[1] = result[1];
-							pixel[2] = result[2];
-						}
+						pixel[0] = result[0];
+						pixel[1] = result[1];
+						pixel[2] = result[2];
 					}
+				}
 
+				if (wants_hdr_file)
+				{
 					// The PNG's cICP chunk: BT.2100 primaries with the PQ or HLG transfer function (ITU-T H.273)
 					constexpr unsigned char cicp_primaries_bt2100 = 9;
 					constexpr unsigned char cicp_transfer_pq = 16;
 					constexpr unsigned char cicp_transfer_hlg = 18;
 
-					save_success = stbi_write_hdr_png_to_func(
-						write_callback,
-						file,
-						_width,
-						_height,
-						comp,
-						reinterpret_cast<uint16_t *>(pixels.data()),
-						0,
-						cicp_primaries_bt2100,
-						_back_buffer_color_space == api::color_space::hdr10_hlg ? cicp_transfer_hlg : cicp_transfer_pq) != 0;
+					is_primary_saved = write_file(hdr_path, [&](stbi_write_func *write_callback, void *file) {
+						return stbi_write_hdr_png_to_func(
+							write_callback,
+							file,
+							_width,
+							_height,
+							comp,
+							reinterpret_cast<uint16_t *>(pixels.data()),
+							0,
+							cicp_primaries_bt2100,
+							is_hlg ? cicp_transfer_hlg : cicp_transfer_pq) != 0;
+					});
+					is_everything_saved = is_primary_saved;
 				}
 
-				if (ferror(file))
-					save_success = false;
+				if (wants_sdr_file)
+				{
+					const std::vector<uint8_t> sdr_pixels = ultra::hdrToSdr(reinterpret_cast<const uint16_t *>(pixels.data()), _width, _height, is_hlg ? ultra::HdrTransfer::hlg : ultra::HdrTransfer::pq);
 
-				fclose(file);
+					const bool is_sdr_saved = write_file(sdr_path, [&](stbi_write_func *write_callback, void *file) {
+						return stbi_write_png_to_func(write_callback, file, _width, _height, comp, sdr_pixels.data(), 0) != 0;
+					});
+					if (!wants_hdr_file)
+						is_primary_saved = is_sdr_saved;
+					is_everything_saved = is_everything_saved && is_sdr_saved;
+				}
 			}
 
-			if (save_success)
-				invoke_addon_event<addon_event::reshade_screenshot>(this, screenshot_path.u8string().c_str());
-			else
-				log::message(log::level::error, "Failed to write screenshot to '%s'!", screenshot_path.u8string().c_str());
+			if (is_primary_saved)
+				invoke_addon_event<addon_event::reshade_screenshot>(this, (wants_hdr_file ? hdr_path : sdr_path).u8string().c_str());
 
-			if (!save_success)
+			if (!is_everything_saved)
 			{
 				_last_screenshot_time = std::chrono::high_resolution_clock::now();
 				_last_screenshot_save_successful = false;
