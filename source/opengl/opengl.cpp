@@ -55,7 +55,7 @@ public:
 		if (object == 0)
 			gl.GetIntegerv(reshade::opengl::get_binding_for_target(target), reinterpret_cast<GLint *>(&_object));
 
-		_desc = reshade::opengl::convert_resource_desc(target, levels, samples, internal_format, width, height, depth, swizzle_mask);
+		_desc = reshade::opengl::convert_resource_desc(_target, levels, samples, internal_format, width, height, depth, swizzle_mask);
 	}
 	explicit opengl_init_resource(const reshade::api::resource_desc &desc) :
 		_target(GL_NONE), _object(0), _desc(desc)
@@ -83,6 +83,7 @@ public:
 	{
 		const auto device = static_cast<reshade::opengl::device_impl *>(g_opengl_context->get_device());
 
+		_initial_data.data = nullptr;
 		reshade::api::subresource_data *const data = convert_mapped_subresource(format, type, pixels, _desc.texture.width, _desc.texture.height, _desc.texture.depth_or_layers);
 
 		if (reshade::invoke_addon_event<reshade::addon_event::create_resource>(device, _desc, data, reshade::api::resource_usage::general))
@@ -167,6 +168,13 @@ public:
 		if (_target != GL_NONE && ((_desc.type != reshade::api::resource_type::texture_3d && _desc.texture.depth_or_layers != 1) || _desc.texture.levels > 1))
 			return nullptr; // Currently only a single subresource data element is passed to 'create_resource' and 'init_resource' (see '_initial_data'), so cannot handle textures with multiple subresources
 
+		GLint unpack_binding = 0;
+		gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_binding);
+		if (0 != unpack_binding)
+			return nullptr;
+
+		GLint alignment = 4;
+		gl.GetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 		GLint row_length = 0;
 		gl.GetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
 		GLint slice_height = 0;
@@ -183,20 +191,26 @@ public:
 			return nullptr;
 
 		_initial_data.row_pitch = reshade::api::format_row_pitch(pixels_format, width);
+		const uint32_t pixel_size = _initial_data.row_pitch / width;
+
+		// Rows of uncompressed data are padded to the unpack alignment
+		if (!reshade::api::format_is_block_compressed(pixels_format))
+			_initial_data.row_pitch = (_initial_data.row_pitch + alignment - 1) & ~static_cast<uint32_t>(alignment - 1);
+
 		_initial_data.slice_pitch = reshade::api::format_slice_pitch(pixels_format, _initial_data.row_pitch, height);
 
+		GLint skip_pixels = 0;
+		gl.GetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
 		GLint skip_rows = 0;
 		gl.GetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
 		GLint skip_slices = 0;
 		gl.GetIntegerv(GL_UNPACK_SKIP_IMAGES, &skip_slices);
-		GLint skip_pixels = 0;
-		gl.GetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
 
 		_initial_data.data =
 			static_cast<uint8_t *>(const_cast<void *>(pixels)) +
+			skip_pixels * static_cast<size_t>(pixel_size) +
 			skip_rows   * static_cast<size_t>(_initial_data.row_pitch) +
-			skip_slices * static_cast<size_t>(_initial_data.slice_pitch) +
-			skip_pixels * static_cast<size_t>(_initial_data.row_pitch / width);
+			skip_slices * static_cast<size_t>(_initial_data.slice_pitch);
 
 		return &_initial_data;
 	}
@@ -204,7 +218,7 @@ public:
 	static bool is_texture_uninitialized(GLenum target)
 	{
 		GLint exists = 0;
-		gl.GetTexLevelParameteriv(target == GL_TEXTURE_CUBE_MAP || target == GL_TEXTURE_CUBE_MAP_ARRAY ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : target, 0, GL_TEXTURE_WIDTH, &exists);
+		gl.GetTexLevelParameteriv(target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : target, 0, GL_TEXTURE_WIDTH, &exists);
 		return 0 == exists;
 	}
 
@@ -235,8 +249,8 @@ public:
 	{
 		// Default parent target to the same target as the new texture view
 		GLenum orig_texture_target = target;
-		// 'glTextureView' is available since OpenGL 4.3, so no guarantee that 'glGetTextureParameteriv' exists, since it was introduced in OpenGL 4.5
-		if (gl.VERSION_4_5)
+		// 'glTextureView' is available since OpenGL 4.3, so no guarantee that 'glGetTextureParameteriv' exists, since it was introduced in OpenGL 4.5 (or the 'GL_ARB_direct_state_access' extension)
+		if (gl.VERSION_4_5 || gl.ARB_direct_state_access)
 			gl.GetTextureParameteriv(orig_texture, GL_TEXTURE_TARGET, reinterpret_cast<GLint *>(&orig_texture_target));
 
 		if (object == 0)
@@ -302,16 +316,12 @@ private:
 
 static void destroy_resource_or_view(GLenum target, GLuint object)
 {
-	if (!reshade::has_addon_event<reshade::addon_event::destroy_resource>() &&
-		!reshade::has_addon_event<reshade::addon_event::destroy_resource_view>())
-		return;
-
 	const auto device = static_cast<reshade::opengl::device_impl *>(g_opengl_context->get_device());
 
 	if (target != GL_BUFFER)
 	{
 		// Get actual texture target from the texture object
-		if (target == GL_TEXTURE && gl.VERSION_4_5)
+		if (target == GL_TEXTURE && (gl.VERSION_4_5 || gl.ARB_direct_state_access))
 			gl.GetTextureParameteriv(object, GL_TEXTURE_TARGET, reinterpret_cast<GLint *>(&target));
 
 		reshade::invoke_addon_event<reshade::addon_event::destroy_resource_view>(device, reshade::opengl::make_resource_view_handle(target, object));
@@ -325,6 +335,9 @@ static void destroy_resource_or_view(GLenum target, GLuint object)
 				reshade::invoke_addon_event<reshade::addon_event::destroy_resource_view>(device, reshade::opengl::make_resource_view_handle(face_target, object));
 			}
 		}
+
+		if (target != GL_RENDERBUFFER)
+			device->unregister_resource_view(object);
 	}
 
 	if (target != GL_TEXTURE_BUFFER)
@@ -354,20 +367,17 @@ static void update_framebuffer_object(GLenum target, GLuint framebuffer = 0)
 	if (!reshade::has_addon_event<reshade::addon_event::bind_render_targets_and_depth_stencil>())
 		return;
 
-	uint32_t count = 0;
+	uint32_t count = default_attachment != 0 ? 1 : 0;
 	reshade::api::resource_view rtvs[8], dsv;
-	if (default_attachment != 0)
+	rtvs[0] = default_attachment;
+	for (uint32_t i = 1; i < 8; ++i)
 	{
-		rtvs[0] = default_attachment;
-		for (count = 1; count < 8; ++count)
-		{
-			rtvs[count] = device->get_framebuffer_attachment(framebuffer, GL_COLOR, count);
-			if (rtvs[count] == 0)
-				break;
-		}
+		rtvs[i] = device->get_framebuffer_attachment(framebuffer, GL_COLOR, i);
+		if (rtvs[i] != 0)
+			count = i + 1;
 	}
 
-	dsv = device->get_framebuffer_attachment(framebuffer, GL_DEPTH_STENCIL, 0);
+	dsv = device->get_framebuffer_attachment(framebuffer, GL_DEPTH_STENCIL);
 
 	reshade::invoke_addon_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(g_opengl_context, count, rtvs, dsv);
 }
@@ -407,7 +417,7 @@ static bool copy_texture_region(GLenum src_target, GLuint src_object, GLint src_
 	}
 	else
 	{
-		if (src_target == GL_TEXTURE && gl.VERSION_4_5)
+		if (src_target == GL_TEXTURE && (gl.VERSION_4_5 || gl.ARB_direct_state_access))
 			gl.GetTextureParameteriv(src_object, GL_TEXTURE_TARGET, reinterpret_cast<GLint *>(&src_target));
 	}
 
@@ -421,28 +431,38 @@ static bool copy_texture_region(GLenum src_target, GLuint src_object, GLint src_
 	}
 	else
 	{
-		if (dst_target == GL_TEXTURE && gl.VERSION_4_5)
+		if (dst_target == GL_TEXTURE && (gl.VERSION_4_5 || gl.ARB_direct_state_access))
 			gl.GetTextureParameteriv(dst_object, GL_TEXTURE_TARGET, reinterpret_cast<GLint *>(&dst_target));
 	}
 
-	reshade::api::resource src = reshade::opengl::make_resource_handle(src_target, src_object);
+	reshade::api::resource src = reshade::opengl::make_resource_handle(src_target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && src_target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z ? GL_TEXTURE_CUBE_MAP : src_target, src_object);
+
 	// Check if this is actually referencing the default framebuffer, or really an attachment of a framebuffer object
 	if (src_target == GL_FRAMEBUFFER_DEFAULT && (src_object >= GL_COLOR_ATTACHMENT0 && src_object <= GL_COLOR_ATTACHMENT31))
 	{
 		GLint src_fbo = 0;
 		gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &src_fbo);
 
-		src = device->get_resource_from_view(device->get_framebuffer_attachment(src_fbo, GL_COLOR, src_object - GL_COLOR_ATTACHMENT0));
+		src = device->get_resource_from_view(device->get_framebuffer_attachment(src_fbo, src_object));
 	}
 
-	reshade::api::resource dst = reshade::opengl::make_resource_handle(dst_target, dst_object);
+	uint32_t src_subresource = src_level;
+	if (src_target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && src_target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)
+		src_subresource += (src_target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) * device->get_resource_desc(src).texture.levels;
+
+	reshade::api::resource dst = reshade::opengl::make_resource_handle(dst_target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && dst_target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z ? GL_TEXTURE_CUBE_MAP : dst_target, dst_object);
+
 	if (dst_target == GL_FRAMEBUFFER_DEFAULT && (dst_object >= GL_COLOR_ATTACHMENT0 && dst_object <= GL_COLOR_ATTACHMENT31))
 	{
 		GLint dst_fbo = 0;
 		gl.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &dst_fbo);
 
-		dst = device->get_resource_from_view(device->get_framebuffer_attachment(dst_fbo, GL_COLOR, dst_object - GL_COLOR_ATTACHMENT0));
+		dst = device->get_resource_from_view(device->get_framebuffer_attachment(dst_fbo, dst_object));
 	}
+
+	uint32_t dst_subresource = dst_level;
+	if (dst_target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && dst_target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)
+		dst_subresource += (dst_target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) * device->get_resource_desc(dst).texture.levels;
 
 	assert(x >= 0 && y >= 0 && z >= 0 && xoffset >= 0 && yoffset >= 0 && zoffset >= 0 && width >= 0 && height >= 0 && depth >= 0);
 
@@ -463,7 +483,7 @@ static bool copy_texture_region(GLenum src_target, GLuint src_object, GLint src_
 		static_cast<uint32_t>(zoffset + depth)
 	};
 
-	return reshade::invoke_addon_event<reshade::addon_event::copy_texture_region>(g_opengl_context, src, src_level, &src_box, dst, dst_level, &dst_box,
+	return reshade::invoke_addon_event<reshade::addon_event::copy_texture_region>(g_opengl_context, src, src_subresource, &src_box, dst, dst_subresource, &dst_box,
 		(filter == GL_NONE || filter == GL_NEAREST) ? reshade::api::filter_mode::min_mag_mip_point : reshade::api::filter_mode::min_mag_mip_linear);
 }
 static bool update_buffer_region(GLenum target, GLuint object, GLintptr offset, GLsizeiptr size, const void *data)
@@ -492,7 +512,7 @@ static bool update_texture_region(GLenum target, GLuint object, GLint level, GLi
 	const auto device = static_cast<reshade::opengl::device_impl *>(g_opengl_context->get_device());
 
 	// Get actual texture target from the texture object
-	if (target == GL_TEXTURE && gl.VERSION_4_5)
+	if (target == GL_TEXTURE && (gl.VERSION_4_5 || gl.ARB_direct_state_access))
 		gl.GetTextureParameteriv(object, GL_TEXTURE_TARGET, reinterpret_cast<GLint *>(&target));
 
 	// Get object from current binding in case it was not specified
@@ -504,9 +524,9 @@ static bool update_texture_region(GLenum target, GLuint object, GLint level, GLi
 
 	const reshade::api::resource_desc desc = device->get_resource_desc(dst);
 
-	GLuint subresource = level;
+	uint32_t dst_subresource = level;
 	if (target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)
-		subresource += (target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) * desc.texture.levels;
+		dst_subresource += (target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) * desc.texture.levels;
 
 	assert(xoffset >= 0 && yoffset >= 0 && zoffset >= 0 && width >= 0 && height >= 0 && depth >= 0);
 
@@ -528,7 +548,7 @@ static bool update_texture_region(GLenum target, GLuint object, GLint level, GLi
 		if (!data)
 			return false;
 
-		return reshade::invoke_addon_event<reshade::addon_event::update_texture_region>(device, *data, dst, subresource, &dst_box);
+		return reshade::invoke_addon_event<reshade::addon_event::update_texture_region>(device, *data, dst, dst_subresource, &dst_box);
 	}
 	else
 	{
@@ -539,19 +559,21 @@ static bool update_texture_region(GLenum target, GLuint object, GLint level, GLi
 		GLint slice_height = 0;
 		gl.GetIntegerv(GL_UNPACK_IMAGE_HEIGHT, &slice_height);
 
-		return reshade::invoke_addon_event<reshade::addon_event::copy_buffer_to_texture>(g_opengl_context, src, reinterpret_cast<uintptr_t>(pixels), row_length, slice_height, dst, subresource, &dst_box);
+		return reshade::invoke_addon_event<reshade::addon_event::copy_buffer_to_texture>(g_opengl_context, src, reinterpret_cast<uintptr_t>(pixels), row_length, slice_height, dst, dst_subresource, &dst_box);
 	}
 }
 
 static void update_current_input_layout(GLuint vertex_array_binding = 0)
 {
-	if (g_opengl_context->_current_vao_dirty &&
-		reshade::has_addon_event<reshade::addon_event::bind_pipeline>())
+	if (g_opengl_context->_current_vao_dirty)
 	{
 		// Changing the vertex array binding also changes the vertex and index buffer bindings, so force an update of those next
 		g_opengl_context->_current_vbo_dirty = true;
 		g_opengl_context->_current_ibo_dirty = true;
 		g_opengl_context->_current_vao_dirty = false;
+
+		if (!reshade::has_addon_event<reshade::addon_event::bind_pipeline>())
+			return;
 
 		if (vertex_array_binding == 0)
 			gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, reinterpret_cast<GLint *>(&vertex_array_binding));
@@ -781,7 +803,7 @@ extern "C" void APIENTRY glClear(GLbitfield mask)
 			GLfloat color_value[4] = {};
 			gl.GetFloatv(GL_COLOR_CLEAR_VALUE, color_value);
 
-			const reshade::api::resource_view view = device->get_framebuffer_attachment(dst_fbo, current_mask, 0);
+			const reshade::api::resource_view view = device->get_framebuffer_attachment(dst_fbo, current_mask);
 			if (view != 0 &&
 				reshade::invoke_addon_event<reshade::addon_event::clear_render_target_view>(g_opengl_context, view, color_value, 0, nullptr))
 				mask ^= current_mask;
@@ -793,7 +815,7 @@ extern "C" void APIENTRY glClear(GLbitfield mask)
 			GLint   stencil_value = 0;
 			gl.GetIntegerv(GL_STENCIL_CLEAR_VALUE, &stencil_value);
 
-			const reshade::api::resource_view view = device->get_framebuffer_attachment(dst_fbo, current_mask, 0);
+			const reshade::api::resource_view view = device->get_framebuffer_attachment(dst_fbo, current_mask);
 			if (view != 0 &&
 				reshade::invoke_addon_event<reshade::addon_event::clear_depth_stencil_view>(g_opengl_context, view, mask & GL_DEPTH_BUFFER_BIT ? &depth_value : nullptr, mask & GL_STENCIL_BUFFER_BIT ? reinterpret_cast<const uint8_t *>(&stencil_value) : nullptr, 0, nullptr))
 				mask ^= current_mask;
@@ -826,6 +848,8 @@ extern "C" void APIENTRY glEnable(GLenum cap)
 			state = reshade::api::dynamic_state::blend_enable;
 			break;
 		case GL_CULL_FACE:
+			gl.GetIntegerv(GL_CULL_FACE_MODE, reinterpret_cast<GLint *>(&value));
+			value = static_cast<uint32_t>(reshade::opengl::convert_cull_mode(value));
 			state = reshade::api::dynamic_state::cull_mode;
 			break;
 		case GL_DEPTH_CLAMP:
@@ -924,7 +948,9 @@ extern "C" void APIENTRY glCullFace(GLenum mode)
 	trampoline(mode);
 
 	if (g_opengl_context &&
-		reshade::has_addon_event<reshade::addon_event::bind_pipeline_states>())
+		reshade::has_addon_event<reshade::addon_event::bind_pipeline_states>() &&
+		// The cull mode has no effect until enabled (see 'glEnable')
+		gl.IsEnabled(GL_CULL_FACE))
 	{
 		const reshade::api::dynamic_state states[1] = { reshade::api::dynamic_state::cull_mode };
 		const uint32_t values[1] = { static_cast<uint32_t>(reshade::opengl::convert_cull_mode(mode)) };
@@ -1234,7 +1260,7 @@ extern "C" void APIENTRY glBindTexture(GLenum target, GLuint texture)
 		reshade::has_addon_event<reshade::addon_event::push_descriptors>())
 	{
 		// Only interested in existing textures that are being bound to the render pipeline
-		if (opengl_init_resource::is_texture_uninitialized(target))
+		if (texture != 0 && opengl_init_resource::is_texture_uninitialized(target))
 			return;
 
 		GLint texunit = GL_TEXTURE0;
@@ -1604,7 +1630,7 @@ auto APIENTRY glMapBuffer(GLenum target, GLenum access) -> void *
 
 	return result;
 }
-void APIENTRY glUnmapBuffer(GLenum target)
+auto APIENTRY glUnmapBuffer(GLenum target) -> GLboolean
 {
 	if (g_opengl_context &&
 		reshade::has_addon_event<reshade::addon_event::unmap_buffer_region>())
@@ -1620,7 +1646,7 @@ void APIENTRY glUnmapBuffer(GLenum target)
 	}
 
 	static const auto trampoline = reshade::hooks::call(glUnmapBuffer);
-	trampoline(target);
+	return trampoline(target);
 }
 
 void APIENTRY glBindBuffer(GLenum target, GLuint buffer)
@@ -1758,20 +1784,16 @@ void APIENTRY glShaderSource(GLuint shader, GLsizei count, const GLchar *const *
 		if (count == 1)
 		{
 			combined_source_ptr = *string;
-			combined_source_length = (length != nullptr) ? *length : static_cast<GLint>(std::strlen(combined_source_ptr));
-		}
-		else if (length != nullptr)
-		{
-			for (GLsizei i = 0; i < count; ++i)
-				combined_source.append(string[i], length[i]);
-
-			combined_source_ptr = combined_source.data();
-			combined_source_length = static_cast<GLint>(combined_source.size());
+			// A negative length indicates that the string is null-terminated
+			combined_source_length = (length != nullptr && *length >= 0) ? *length : static_cast<GLint>(std::strlen(combined_source_ptr));
 		}
 		else
 		{
 			for (GLsizei i = 0; i < count; ++i)
-				combined_source.append(string[i]);
+				if (length != nullptr && length[i] >= 0)
+					combined_source.append(string[i], length[i]);
+				else
+					combined_source.append(string[i]);
 
 			combined_source_ptr = combined_source.data();
 			combined_source_length = static_cast<GLint>(combined_source.size());
@@ -2268,7 +2290,7 @@ void APIENTRY glUniformMatrix3x4fv(GLint location, GLsizei count, GLboolean tran
 }
 void APIENTRY glUniformMatrix4x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value)
 {
-	static const auto trampoline = reshade::hooks::call(glUniformMatrix3x4fv);
+	static const auto trampoline = reshade::hooks::call(glUniformMatrix4x3fv);
 	trampoline(location, count, transpose, value);
 
 	if (location < 0)
@@ -2541,8 +2563,14 @@ void APIENTRY glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint src
 			if ((mask & flag) != flag)
 				continue;
 
-			reshade::api::resource src = device->get_resource_from_view(device->get_framebuffer_attachment(src_fbo, flag, 0));
-			reshade::api::resource dst = device->get_resource_from_view(device->get_framebuffer_attachment(dst_fbo, flag, 0));
+			const reshade::api::resource_view src_view = device->get_framebuffer_attachment(src_fbo, flag == GL_COLOR_BUFFER_BIT ? GL_READ_BUFFER : flag);
+			const reshade::api::resource_view dst_view = device->get_framebuffer_attachment(dst_fbo, flag);
+			// Buffers that do not exist in both framebuffers are ignored
+			if (src_view == 0 || dst_view == 0)
+				continue;
+
+			const reshade::api::resource src = device->get_resource_from_view(src_view);
+			const reshade::api::resource dst = device->get_resource_from_view(dst_view);
 
 			if (device->get_resource_desc(src).texture.samples <= 1)
 			{
@@ -2836,20 +2864,20 @@ void APIENTRY glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintpt
 	trampoline(readTarget, writeTarget, readOffset, writeOffset, size);
 }
 
-void APIENTRY glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei primcount)
+void APIENTRY glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount)
 {
 	if (g_opengl_context)
 	{
 		update_current_primitive_topology(mode);
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw>(g_opengl_context, primcount, count, first, 0))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw>(g_opengl_context, count, instancecount, first, 0))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawArraysInstanced);
-	trampoline(mode, first, count, primcount);
+	trampoline(mode, first, count, instancecount);
 }
-void APIENTRY glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei primcount)
+void APIENTRY glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei instancecount)
 {
 	if (g_opengl_context)
 	{
@@ -2859,12 +2887,12 @@ void APIENTRY glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, c
 		gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &index_buffer_binding);
 		const uint32_t offset = (index_buffer_binding != 0) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices) / reshade::opengl::get_index_type_size(type)) : 0;
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, primcount, count, offset, 0, 0))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, count, instancecount, offset, 0, 0))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawElementsInstanced);
-	trampoline(mode, count, type, indices, primcount);
+	trampoline(mode, count, type, indices, instancecount);
 }
 #endif
 
@@ -2951,7 +2979,7 @@ void APIENTRY glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint en
 	static const auto trampoline = reshade::hooks::call(glDrawRangeElementsBaseVertex);
 	trampoline(mode, start, end, count, type, indices, basevertex);
 }
-void APIENTRY glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei primcount, GLint basevertex)
+void APIENTRY glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei instancecount, GLint basevertex)
 {
 	if (g_opengl_context)
 	{
@@ -2961,12 +2989,12 @@ void APIENTRY glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLen
 		gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &index_buffer_binding);
 		const uint32_t offset = (index_buffer_binding != 0) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices) / reshade::opengl::get_index_type_size(type)) : 0;
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, primcount, count, offset, basevertex, 0))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, count, instancecount, offset, basevertex, 0))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawElementsInstancedBaseVertex);
-	trampoline(mode, count, type, indices, primcount, basevertex);
+	trampoline(mode, count, type, indices, instancecount, basevertex);
 }
 void APIENTRY glMultiDrawElementsBaseVertex(GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount, const GLint *basevertex)
 {
@@ -2995,14 +3023,14 @@ void APIENTRY glMultiDrawElementsBaseVertex(GLenum mode, const GLsizei *count, G
 struct DrawArraysIndirectCommand
 {
 	GLuint count;
-	GLuint primcount;
+	GLuint instancecount;
 	GLuint first;
 	GLuint baseinstance;
 };
 struct DrawElementsIndirectCommand
 {
 	GLuint count;
-	GLuint primcount;
+	GLuint instancecount;
 	GLuint firstindex;
 	GLuint basevertex;
 	GLuint baseinstance;
@@ -3031,7 +3059,7 @@ void APIENTRY glDrawArraysIndirect(GLenum mode, const GLvoid *indirect)
 		{
 			// Redirect to non-indirect draw call so proper event is invoked
 			const auto cmd = static_cast<const DrawArraysIndirectCommand *>(indirect);
-			glDrawArraysInstancedBaseInstance(mode, cmd->first, cmd->count, cmd->primcount, cmd->baseinstance);
+			glDrawArraysInstancedBaseInstance(mode, cmd->first, cmd->count, cmd->instancecount, cmd->baseinstance);
 			return;
 		}
 	}
@@ -3067,7 +3095,7 @@ void APIENTRY glDrawElementsIndirect(GLenum mode, GLenum type, const GLvoid *ind
 				cmd->count,
 				type,
 				reinterpret_cast<const GLvoid *>(static_cast<uintptr_t>(static_cast<size_t>(cmd->firstindex) * reshade::opengl::get_index_type_size(type))),
-				cmd->primcount,
+				cmd->instancecount,
 				cmd->basevertex,
 				cmd->baseinstance);
 			return;
@@ -3217,7 +3245,8 @@ void APIENTRY glViewportIndexedfv(GLuint index, const GLfloat *v)
 	static const auto trampoline = reshade::hooks::call(glViewportIndexedfv);
 	trampoline(index, v);
 
-	if (g_opengl_context)
+	if (g_opengl_context &&
+		reshade::has_addon_event<reshade::addon_event::bind_viewports>())
 	{
 		const reshade::api::viewport viewport_data = { v[0], v[1], v[2], v[3], 0.0f, 1.0f };
 
@@ -3287,11 +3316,15 @@ void APIENTRY glBindImageTexture(GLuint unit, GLuint texture, GLint level, GLboo
 	if (g_opengl_context &&
 		reshade::has_addon_event<reshade::addon_event::push_descriptors>())
 	{
-		GLint target = GL_TEXTURE;
-		if (gl.VERSION_4_5)
-			gl.GetTextureParameteriv(texture, GL_TEXTURE_TARGET, &target);
+		reshade::api::resource_view descriptor_data = { 0 };
+		if (texture != 0)
+		{
+			GLint target = GL_TEXTURE;
+			if (gl.VERSION_4_5)
+				gl.GetTextureParameteriv(texture, GL_TEXTURE_TARGET, &target);
 
-		const reshade::api::resource_view descriptor_data = reshade::opengl::make_resource_view_handle(target, texture);
+			descriptor_data = reshade::opengl::make_resource_view_handle(target, texture);
+		}
 
 		reshade::invoke_addon_event<reshade::addon_event::push_descriptors>(
 			g_opengl_context,
@@ -3302,20 +3335,20 @@ void APIENTRY glBindImageTexture(GLuint unit, GLuint texture, GLint level, GLboo
 	}
 }
 
-void APIENTRY glDrawArraysInstancedBaseInstance(GLenum mode, GLint first, GLsizei count, GLsizei primcount, GLuint baseinstance)
+void APIENTRY glDrawArraysInstancedBaseInstance(GLenum mode, GLint first, GLsizei count, GLsizei instancecount, GLuint baseinstance)
 {
 	if (g_opengl_context)
 	{
 		update_current_primitive_topology(mode);
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw>(g_opengl_context, primcount, count, first, baseinstance))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw>(g_opengl_context, count, instancecount, first, baseinstance))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawArraysInstancedBaseInstance);
-	trampoline(mode, first, count, primcount, baseinstance);
+	trampoline(mode, first, count, instancecount, baseinstance);
 }
-void APIENTRY glDrawElementsInstancedBaseInstance(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei primcount, GLuint baseinstance)
+void APIENTRY glDrawElementsInstancedBaseInstance(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei instancecount, GLuint baseinstance)
 {
 	if (g_opengl_context)
 	{
@@ -3325,14 +3358,14 @@ void APIENTRY glDrawElementsInstancedBaseInstance(GLenum mode, GLsizei count, GL
 		gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &index_buffer_binding);
 		const uint32_t offset = (index_buffer_binding != 0) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices) / reshade::opengl::get_index_type_size(type)) : 0;
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, primcount, count, offset, 0, baseinstance))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, count, instancecount, offset, 0, baseinstance))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawElementsInstancedBaseInstance);
-	trampoline(mode, count, type, indices, primcount, baseinstance);
+	trampoline(mode, count, type, indices, instancecount, baseinstance);
 }
-void APIENTRY glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei primcount, GLint basevertex, GLuint baseinstance)
+void APIENTRY glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices, GLsizei instancecount, GLint basevertex, GLuint baseinstance)
 {
 	if (g_opengl_context)
 	{
@@ -3342,12 +3375,12 @@ void APIENTRY glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei
 		gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &index_buffer_binding);
 		const uint32_t offset = (index_buffer_binding != 0) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices) / reshade::opengl::get_index_type_size(type)) : 0;
 
-		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, primcount, count, offset, basevertex, baseinstance))
+		if (reshade::invoke_addon_event<reshade::addon_event::draw_indexed>(g_opengl_context, count, instancecount, offset, basevertex, baseinstance))
 			return;
 	}
 
 	static const auto trampoline = reshade::hooks::call(glDrawElementsInstancedBaseVertexBaseInstance);
-	trampoline(mode, count, type, indices, primcount, basevertex, baseinstance);
+	trampoline(mode, count, type, indices, instancecount, basevertex, baseinstance);
 }
 #endif
 
@@ -3460,7 +3493,7 @@ void APIENTRY glDispatchComputeIndirect(GLintptr indirect)
 			if (reshade::invoke_addon_event<reshade::addon_event::draw_or_dispatch_indirect>(
 					g_opengl_context,
 					reshade::api::indirect_command::dispatch,
-					reshade::opengl::make_resource_handle(GL_DISPATCH_INDIRECT_BUFFER, indirect_buffer_binding),
+					reshade::opengl::make_resource_handle(GL_BUFFER, indirect_buffer_binding),
 					indirect,
 					1,
 					0))
@@ -3501,7 +3534,7 @@ void APIENTRY glMultiDrawArraysIndirect(GLenum mode, const void *indirect, GLsiz
 			for (GLsizei i = 0; i < drawcount; ++i)
 			{
 				const auto cmd = reinterpret_cast<const DrawArraysIndirectCommand *>(static_cast<const uint8_t *>(indirect) + i * (stride != 0 ? stride : sizeof(DrawArraysIndirectCommand)));
-				glDrawArraysInstancedBaseInstance(mode, cmd->first, cmd->count, cmd->primcount, cmd->baseinstance);
+				glDrawArraysInstancedBaseInstance(mode, cmd->first, cmd->count, cmd->instancecount, cmd->baseinstance);
 			}
 			return;
 		}
@@ -3540,7 +3573,7 @@ void APIENTRY glMultiDrawElementsIndirect(GLenum mode, GLenum type, const void *
 					cmd->count,
 					type,
 					reinterpret_cast<const GLvoid *>(static_cast<uintptr_t>(static_cast<size_t>(cmd->firstindex) * reshade::opengl::get_index_type_size(type))),
-					cmd->primcount,
+					cmd->instancecount,
 					cmd->basevertex,
 					cmd->baseinstance);
 			}
@@ -3620,8 +3653,8 @@ void APIENTRY glBindBuffersBase(GLenum target, GLuint first, GLsizei count, cons
 			else
 			{
 				std::memset(buffer_handles.p, 0, count * sizeof(reshade::api::resource));
-				std::memset(offsets_64.p, 0, count * sizeof(reshade::api::resource));
-				std::memset(max_sizes_64.p, 0, count * sizeof(reshade::api::resource));
+				std::memset(offsets_64.p, 0, count * sizeof(uint64_t));
+				std::memset(max_sizes_64.p, 0, count * sizeof(uint64_t));
 			}
 
 			reshade::invoke_addon_event<reshade::addon_event::bind_stream_output_buffers>(g_opengl_context, first, count, buffer_handles.p, offsets_64.p, max_sizes_64.p, nullptr, nullptr);
@@ -3681,8 +3714,8 @@ void APIENTRY glBindBuffersRange(GLenum target, GLuint first, GLsizei count, con
 			else
 			{
 				std::memset(buffer_handles.p, 0, count * sizeof(reshade::api::resource));
-				std::memset(offsets_64.p, 0, count * sizeof(reshade::api::resource));
-				std::memset(max_sizes_64.p, 0, count * sizeof(reshade::api::resource));
+				std::memset(offsets_64.p, 0, count * sizeof(uint64_t));
+				std::memset(max_sizes_64.p, 0, count * sizeof(uint64_t));
 			}
 
 			reshade::invoke_addon_event<reshade::addon_event::bind_stream_output_buffers>(g_opengl_context, first, count, buffer_handles.p, offsets_64.p, max_sizes_64.p, nullptr, nullptr);
@@ -3703,12 +3736,20 @@ void APIENTRY glBindTextures(GLuint first, GLsizei count, const GLuint *textures
 		{
 			for (GLsizei i = 0; i < count; ++i)
 			{
-				GLint target = GL_TEXTURE;
-				if (gl.VERSION_4_5)
-					gl.GetTextureParameteriv(textures[i], GL_TEXTURE_TARGET, &target);
-
-				descriptor_data[i].view = reshade::opengl::make_resource_view_handle(target, textures[i]);
 				descriptor_data[i].sampler = { 0 };
+
+				if (textures[i] != 0)
+				{
+					GLint target = GL_TEXTURE;
+					if (gl.VERSION_4_5)
+						gl.GetTextureParameteriv(textures[i], GL_TEXTURE_TARGET, &target);
+
+					descriptor_data[i].view = reshade::opengl::make_resource_view_handle(target, textures[i]);
+				}
+				else
+				{
+					descriptor_data[i].view = { 0 };
+				}
 			}
 		}
 		else
@@ -3738,11 +3779,18 @@ void APIENTRY glBindImageTextures(GLuint first, GLsizei count, const GLuint *tex
 		{
 			for (GLsizei i = 0; i < count; ++i)
 			{
-				GLint target = GL_TEXTURE;
-				if (gl.VERSION_4_5)
-					gl.GetTextureParameteriv(textures[i], GL_TEXTURE_TARGET, &target);
+				if (textures[i] != 0)
+				{
+					GLint target = GL_TEXTURE;
+					if (gl.VERSION_4_5)
+						gl.GetTextureParameteriv(textures[i], GL_TEXTURE_TARGET, &target);
 
-				descriptor_data[i] = reshade::opengl::make_resource_view_handle(target, textures[i]);
+					descriptor_data[i] = reshade::opengl::make_resource_view_handle(target, textures[i]);
+				}
+				else
+				{
+					descriptor_data[i] = { 0 };
+				}
 			}
 		}
 		else
@@ -4060,7 +4108,7 @@ auto APIENTRY glMapNamedBufferRange(GLuint buffer, GLintptr offset, GLsizeiptr l
 
 	return result;
 }
-void APIENTRY glUnmapNamedBuffer(GLuint buffer)
+auto APIENTRY glUnmapNamedBuffer(GLuint buffer) -> GLboolean
 {
 	if (g_opengl_context &&
 		reshade::has_addon_event<reshade::addon_event::unmap_buffer_region>())
@@ -4073,7 +4121,7 @@ void APIENTRY glUnmapNamedBuffer(GLuint buffer)
 	}
 
 	static const auto trampoline = reshade::hooks::call(glUnmapNamedBuffer);
-	trampoline(buffer);
+	return trampoline(buffer);
 }
 
 void APIENTRY glCopyNamedBufferSubData(GLuint readBuffer, GLuint writeBuffer, GLintptr readOffset, GLintptr writeOffset, GLsizeiptr size)
@@ -4089,6 +4137,8 @@ void APIENTRY glNamedRenderbufferStorage(GLuint renderbuffer, GLenum internalfor
 {
 	static const auto trampoline = reshade::hooks::call(glNamedRenderbufferStorage);
 
+	internalformat = reshade::opengl::convert_sized_internal_format(internalformat, GL_NONE);
+
 	if (g_opengl_context)
 	{
 		opengl_init_resource resource(GL_RENDERBUFFER, renderbuffer, 1, 1, internalformat, width, height, 1);
@@ -4102,6 +4152,8 @@ void APIENTRY glNamedRenderbufferStorage(GLuint renderbuffer, GLenum internalfor
 void APIENTRY glNamedRenderbufferStorageMultisample(GLuint renderbuffer, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height)
 {
 	static const auto trampoline = reshade::hooks::call(glNamedRenderbufferStorageMultisample);
+
+	internalformat = reshade::opengl::convert_sized_internal_format(internalformat, GL_NONE);
 
 	if (g_opengl_context)
 	{
@@ -4235,8 +4287,14 @@ void APIENTRY glBlitNamedFramebuffer(GLuint readFramebuffer, GLuint drawFramebuf
 			if ((mask & flag) != flag)
 				continue;
 
-			reshade::api::resource src = device->get_resource_from_view(device->get_framebuffer_attachment(readFramebuffer, flag, 0));
-			reshade::api::resource dst = device->get_resource_from_view(device->get_framebuffer_attachment(drawFramebuffer, flag, 0));
+			const reshade::api::resource_view src_view = device->get_framebuffer_attachment(readFramebuffer, flag == GL_COLOR_BUFFER_BIT ? GL_READ_BUFFER : flag);
+			const reshade::api::resource_view dst_view = device->get_framebuffer_attachment(drawFramebuffer, flag);
+			// Buffers that do not exist in both framebuffers are ignored
+			if (src_view == 0 || dst_view == 0)
+				continue;
+
+			const reshade::api::resource src = device->get_resource_from_view(src_view);
+			const reshade::api::resource dst = device->get_resource_from_view(dst_view);
 
 			if (device->get_resource_desc(src).texture.samples <= 1)
 			{
@@ -4283,13 +4341,14 @@ void APIENTRY glBindTextureUnit(GLuint unit, GLuint texture)
 	if (g_opengl_context &&
 		reshade::has_addon_event<reshade::addon_event::push_descriptors>())
 	{
-		GLint target = GL_TEXTURE;
-		gl.GetTextureParameteriv(texture, GL_TEXTURE_TARGET, &target);
+		reshade::api::sampler_with_resource_view descriptor_data = {};
+		if (texture != 0)
+		{
+			GLint target = GL_TEXTURE;
+			gl.GetTextureParameteriv(texture, GL_TEXTURE_TARGET, &target);
 
-		reshade::api::sampler_with_resource_view descriptor_data = {
-			reshade::api::sampler { 0 },
-			reshade::opengl::make_resource_view_handle(target, texture)
-		};
+			descriptor_data.view = reshade::opengl::make_resource_view_handle(target, texture);
+		}
 
 		reshade::invoke_addon_event<reshade::addon_event::push_descriptors>(
 			g_opengl_context,

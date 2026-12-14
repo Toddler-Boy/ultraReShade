@@ -21,7 +21,7 @@
 
 #include "addon_manager.hpp"
 #include "runtime.hpp"
-#include "runtime_internal.hpp"
+#include "runtime_effect.hpp"
 #include "ultra_splash.hpp"
 #include "ultra_ui_layout.hpp"
 #include "ultra_ui_shaders.hpp"

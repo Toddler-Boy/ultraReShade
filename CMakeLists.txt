@@ -33,7 +33,7 @@ FetchContent_Declare(vma
 )
 FetchContent_Declare(d3d12
   GIT_REPOSITORY https://github.com/microsoft/DirectX-Headers.git
-  GIT_TAG v1.620.2
+  GIT_TAG v1.621.0
   GIT_SHALLOW TRUE
   SOURCE_SUBDIR nonexistent
 )
@@ -207,7 +207,6 @@ if(WIN32)
       ShLwApi.lib
       Version.lib
       WS2_32.lib
-      Xinput9_1_0.lib
   )
 endif()
 
@@ -251,13 +250,11 @@ set(RESHADE_SOURCE
   source/imgui_config.cpp
   source/ini_file.cpp
   source/ini_file.hpp
-  source/input.cpp
-  source/input.hpp
   source/runtime.cpp
   source/runtime.hpp
   source/runtime_api.cpp
   source/runtime_gui.cpp
-  source/runtime_internal.hpp
+  source/runtime_effect.hpp
   source/runtime_manager.cpp
   source/runtime_manager.hpp
   source/state_block.cpp
@@ -395,8 +392,8 @@ set(RESHADE_SOURCE_DIRECTX
   source/d3d12/d3d12_command_queue.hpp
   source/d3d12/d3d12_descriptor_heap.cpp
   source/d3d12/d3d12_device.cpp
-  source/d3d12/d3d12_extensions.cpp
-  source/d3d12/d3d12_extensions.hpp
+  source/d3d12/d3d12_device_extensions.cpp
+  source/d3d12/d3d12_device_extensions.hpp
   source/d3d12/d3d12_impl_command_list.cpp
   source/d3d12/d3d12_impl_command_list.hpp
   source/d3d12/d3d12_impl_command_list_immediate.cpp
@@ -493,6 +490,7 @@ set(RESHADE_SOURCE_WINDOWS
   source/windows/dinput.cpp
   source/windows/dinput8.cpp
   source/windows/user32.cpp
+  source/windows/user32_input.cpp
   source/windows/ws2_32.cpp
 )
 
@@ -517,16 +515,7 @@ target_sources(
     ${RESHADE_SOURCE_DIRECTX}
     ${RESHADE_SOURCE_WINDOWS}
 )
-if(WIN32)
-  target_sources(
-    ReShade
-    PRIVATE
-      source/input_windows.cpp
-      source/input_windows_xinput.cpp
-  )
-endif()
 
-set_source_files_properties(source/input_windows_xinput.cpp PROPERTIES COMPILE_DEFINITIONS "$<IF:$<EQUAL:${CMAKE_SIZEOF_VOID_P},8>,_AMD64_,_X86_>;_WIN32_WINNT=_WIN32_WINNT_WIN7")
 set_source_files_properties(source/vulkan/vulkan_impl_device.cpp PROPERTIES COMPILE_DEFINITIONS VMA_IMPLEMENTATION)
 
 set_source_files_properties(examples/09-depth/generic_depth_addon.cpp PROPERTIES COMPILE_DEFINITIONS BUILTIN_ADDON)

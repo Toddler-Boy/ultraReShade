@@ -110,8 +110,11 @@ namespace
 		const auto	isPreprocessed = pp.append_file ( job.effect );
 		auto		errors = pp.errors ();
 
-		std::unique_ptr<reshadefx::codegen>	codegen ( reshadefx::create_codegen_dxbc ( 50, false, false, 1 ) );
-		unsigned							found = 0;
+		reshadefx::parser	parser;
+		parser.set_codegen_dxbc ( 50, false, 1 );
+
+		const auto	codegen = parser.output ();
+		unsigned	found = 0;
 
 		codegen->load_binary = [ &pack, &found ] ( const std::string& key, std::string& binary )
 		{
@@ -122,8 +125,7 @@ namespace
 		};
 		codegen->save_binary = [ &pack ] ( const std::string& key, const std::string& binary ) { pack.add ( key, binary ); };
 
-		reshadefx::parser	parser;
-		auto				isParsed = isPreprocessed && parser.parse ( pp.output (), codegen.get () );
+		auto	isParsed = isPreprocessed && parser.parse ( pp.output () );
 		errors += parser.errors ();
 
 		std::string	binary;

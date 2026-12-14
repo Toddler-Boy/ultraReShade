@@ -14,6 +14,7 @@ D3D12CommandQueue::D3D12CommandQueue(D3D12Device *device, ID3D12CommandQueue *or
 	command_queue_impl(device, original)
 {
 	assert(_orig != nullptr && _device != nullptr);
+
 	// Explicitly add a reference to the device, to ensure it stays valid for the lifetime of this queue object
 	static_cast<D3D12Device *>(_device)->AddRef();
 
@@ -23,12 +24,44 @@ D3D12CommandQueue::~D3D12CommandQueue()
 {
 	reshade::invoke_addon_event<reshade::addon_event::destroy_command_queue>(this);
 
-	// Release the device reference below at the end of 'D3D12CommandQueue::Release' rather than here, since the '~command_queue_impl' destructor still has to run with the device alive
+	static_cast<D3D12Device *>(_device)->Release();
 }
 
-bool D3D12CommandQueue::check_and_upgrade_interface(REFIID riid)
+D3D12CommandQueue *D3D12CommandQueue::wrap(D3D12Device *device, IUnknown *original, REFIID riid)
 {
-	if (riid == __uuidof(this) ||
+	assert(original != nullptr);
+
+	unsigned short version;
+	if (!check_interface(riid, version))
+	{
+#if RESHADE_VERBOSE_LOG
+		reshade::log::message(reshade::log::level::warning, "Unknown interface %s for ID3D12CommandQueue object %p.", reshade::log::iid_to_string(riid).c_str(), original);
+#endif
+		return nullptr;
+	}
+
+	com_ptr<ID3D12CommandQueue> command_queue;
+	if (version == 0)
+	{
+		if (FAILED(original->QueryInterface(&command_queue)))
+			return nullptr;
+	}
+	else
+	{
+		command_queue.reset(static_cast<ID3D12CommandQueue *>(original));
+	}
+
+	const auto command_queue_proxy = new D3D12CommandQueue(device, command_queue.get());
+	command_queue_proxy->check_and_upgrade_interface(riid);
+
+	return command_queue_proxy;
+}
+
+bool D3D12CommandQueue::check_interface(REFIID riid, unsigned short &version)
+{
+	version = 0;
+
+	if (riid == __uuidof(D3D12CommandQueue) ||
 		riid == __uuidof(IUnknown) || // This is the IID_IUnknown identity object
 		riid == __uuidof(ID3D12Object) ||
 		riid == __uuidof(ID3D12DeviceChild) ||
@@ -40,11 +73,18 @@ bool D3D12CommandQueue::check_and_upgrade_interface(REFIID riid)
 		__uuidof(ID3D12CommandQueue1), // {3A3C3165-0EE7-4B8E-A0AF-6356B4c3BBB9}
 	};
 
-	for (unsigned short version = 0; version < std::size(iid_lookup); ++version)
-	{
-		if (riid != iid_lookup[version])
-			continue;
+	for (; version < std::size(iid_lookup); ++version)
+		if (riid == iid_lookup[version])
+			return true;
 
+	return false;
+}
+
+bool D3D12CommandQueue::check_and_upgrade_interface(REFIID riid)
+{
+	unsigned short version;
+	if (check_interface(riid, version))
+	{
 		if (version > _interface_version)
 		{
 			IUnknown *new_interface = nullptr;
@@ -100,8 +140,11 @@ ULONG   STDMETHODCALLTYPE D3D12CommandQueue::Release()
 		return ref;
 	}
 
-	const auto orig = _orig;
 	const auto device = static_cast<D3D12Device *>(_device);
+	// Add a reference to the device, since the '~command_queue_impl' destructor still has to run with the device alive, and the release in '~D3D12CommandQueue' could otherwise destroy it already
+	device->AddRef();
+
+	const auto orig = _orig;
 	const auto interface_version = _interface_version;
 #if RESHADE_VERBOSE_LOG
 	reshade::log::message(reshade::log::level::debug, "Destroying ID3D12CommandQueue%hu object %p (%p).", interface_version, this, orig);
@@ -112,7 +155,7 @@ ULONG   STDMETHODCALLTYPE D3D12CommandQueue::Release()
 	if (ref_orig != 0) // Verify internal reference count
 		reshade::log::message(reshade::log::level::warning, "Reference count for ID3D12CommandQueue%hu object %p (%p) is inconsistent (%lu).", interface_version, this, orig, ref_orig);
 
-	// Release the explicit reference to the device that was added in the 'D3D12CommandQueue' constructor above now that the queue implementation was destroyed and is no longer referencing it
+	// Release the reference to the device added above now that the queue implementation was destroyed and is no longer referencing it
 	device->Release();
 	return 0;
 }
@@ -155,7 +198,7 @@ void    STDMETHODCALLTYPE D3D12CommandQueue::ExecuteCommandLists(UINT NumCommand
 	temp_mem<ID3D12CommandList *> command_lists(NumCommandLists);
 	for (UINT i = 0; i < NumCommandLists; ++i)
 	{
-		assert(ppCommandLists[i] != nullptr);
+		assert(ppCommandLists != nullptr && ppCommandLists[i] != nullptr);
 
 		if (com_ptr<D3D12GraphicsCommandList> command_list_proxy;
 			SUCCEEDED(ppCommandLists[i]->QueryInterface(&command_list_proxy)))
@@ -177,6 +220,22 @@ void    STDMETHODCALLTYPE D3D12CommandQueue::ExecuteCommandLists(UINT NumCommand
 	lock.unlock();
 
 	_orig->ExecuteCommandLists(NumCommandLists, command_lists.p);
+
+	if (reshade::has_addon_event<reshade::addon_event::finish_execute_command_list>())
+	{
+		lock.lock();
+
+		for (UINT i = 0; i < NumCommandLists; ++i)
+		{
+			if (com_ptr<D3D12GraphicsCommandList> command_list_proxy;
+				SUCCEEDED(ppCommandLists[i]->QueryInterface(&command_list_proxy)))
+			{
+				reshade::invoke_addon_event<reshade::addon_event::finish_execute_command_list>(this, command_list_proxy.get());
+			}
+		}
+
+		lock.unlock();
+	}
 }
 void    STDMETHODCALLTYPE D3D12CommandQueue::SetMarker(UINT Metadata, const void *pData, UINT Size)
 {

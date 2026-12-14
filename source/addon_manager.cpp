@@ -122,6 +122,7 @@ static const char *addon_event_to_string(reshade::addon_event ev)
 	case addon_event::reset_command_list: return "reset_command_list";
 	case addon_event::close_command_list: return "close_command_list";
 	case addon_event::execute_command_list: return "execute_command_list";
+	case addon_event::finish_execute_command_list: return "finish_execute_command_list";
 	case addon_event::execute_secondary_command_list: return "execute_secondary_command_list";
 	case addon_event::present: return "present";
 	case addon_event::finish_present: return "finish_present";
@@ -293,7 +294,12 @@ void reshade::load_addons()
 		const HMODULE module = LoadLibraryExW(load_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		if (module == nullptr)
 		{
-			log::message(log::level::error, "Failed to load add-on from '%s' with error code %lu!", file.u8string().c_str(), GetLastError());
+			const DWORD error_code = GetLastError();
+
+			log::message(log::level::error, "Failed to load add-on from '%s' with error code %lu!", file.u8string().c_str(), error_code);
+
+			if (error_code == ERROR_DLL_INIT_FAILED && !addon_loaded_info.empty() && load_path.filename().u8string() == addon_loaded_info.back().file && addon_loaded_info.back().handle != nullptr)
+				ReShadeUnregisterAddon(addon_loaded_info.back().handle);
 			continue;
 		}
 
@@ -304,6 +310,9 @@ void reshade::load_addons()
 			log::message(log::level::error, "Failed to load add-on from '%s' because initialization was not successful!", file.u8string().c_str());
 
 			FreeLibrary(module);
+
+			if (find_addon(module) != nullptr)
+				ReShadeUnregisterAddon(module);
 			continue;
 		}
 
@@ -327,15 +336,14 @@ void reshade::unload_addons()
 		return;
 
 	// Create copy of add-on list before unloading, since add-ons call 'ReShadeUnregisterAddon' during 'FreeLibrary', which modifies the list
-	const std::vector<addon_info> loaded_info_copy = addon_loaded_info;
-	for (const addon_info &info : loaded_info_copy)
+	for (const addon_info &info : std::vector<addon_info>(addon_loaded_info))
 	{
 		if (info.handle == nullptr || info.handle == g_module_handle)
 			continue; // Skip disabled and built-in add-ons
 
 		log::message(log::level::info, "Unloading add-on \"%s\" ...", info.name.c_str());
 
-		const auto module = static_cast<HMODULE>(info.handle);
+		auto module = static_cast<HMODULE>(info.handle);
 
 		// Call optional unloading entry point
 		const auto uninit_func = reinterpret_cast<void(*)(HMODULE addon_module, HMODULE reshade_module)>(GetProcAddress(module, "AddonUninit"));
@@ -352,8 +360,19 @@ void reshade::unload_addons()
 		{
 			log::message(log::level::warning, "Add-on \"%s\" was not unregistered!", registered_info->name.c_str());
 
-			// Make add-on external at this point, so that it is not removed, since a consecutive load must be able to find it
-			registered_info->external = true;
+			if (HMODULE loaded_module;
+				GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(module), &loaded_module))
+			{
+				assert(module == loaded_module);
+
+				// Make add-on external at this point, so that it is not removed, since a consecutive load must be able to find it
+				registered_info->external = true;
+			}
+			else
+			{
+				// Module is gone, so remove the entry and its callbacks
+				ReShadeUnregisterAddon(module);
+			}
 		}
 	}
 
@@ -388,7 +407,7 @@ reshade::addon_info *reshade::find_addon(const void *address)
 
 	HMODULE module = nullptr;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(address), &module))
-		return nullptr;
+		module = static_cast<HMODULE>(const_cast<void *>(address)); // In case the module was unloaded already, but the address is still a previous handle
 
 	assert(module != nullptr);
 
@@ -459,19 +478,17 @@ void ReShadeUnregisterAddon(void *module)
 		return;
 
 	// Unregister all event callbacks registered by this add-on
-	while (!info->event_callbacks.empty())
-	{
-		const auto &last_event_callback = info->event_callbacks.back();
-		ReShadeUnregisterEvent(static_cast<reshade::addon_event>(last_event_callback.first), last_event_callback.second);
-	}
+	// Pass the add-on handle explicitly, since callbacks may not be located in the add-on module (if they were registered with 'ReShadeRegisterEventForAddon')
+	// Iterate over a copy, so that this cannot loop indefinitely if an entry is not removed for some reason
+	for (const std::pair<uint32_t, void *> event_callback : std::vector<std::pair<uint32_t, void *>>(info->event_callbacks))
+		ReShadeUnregisterEventForAddon(info->handle, static_cast<reshade::addon_event>(event_callback.first), event_callback.second);
+	info->event_callbacks.clear();
 
 #if RESHADE_GUI
 	// Unregister all overlay callbacks associated with this add-on
-	while (!info->overlay_callbacks.empty())
-	{
-		const auto &last_overlay_callback = info->overlay_callbacks.back();
-		ReShadeUnregisterOverlay(last_overlay_callback.title.c_str(), last_overlay_callback.callback);
-	}
+	for (const reshade::addon_info::overlay_callback &overlay_callback : std::vector<reshade::addon_info::overlay_callback>(info->overlay_callbacks))
+		ReShadeUnregisterOverlayForAddon(info->handle, overlay_callback.title.c_str(), overlay_callback.callback);
+	info->overlay_callbacks.clear();
 #endif
 
 	// At process exit nothing delivers any more, and a thread ended mid-delivery may hold the watches' locks

@@ -109,14 +109,13 @@ ULONG   STDMETHODCALLTYPE Direct3DSwapChain9::Release()
 		return ref;
 	}
 
-	const auto device = static_cast<Direct3DDevice9 *>(_device);
+	auto device = static_cast<Direct3DDevice9 *>(_device);
 
 	if (const auto it = std::find(device->_additional_swapchains.begin(), device->_additional_swapchains.end(), this);
 		it != device->_additional_swapchains.end())
-	{
 		device->_additional_swapchains.erase(it);
-		device->Release(); // Remove the reference that was added in 'Direct3DDevice9::CreateAdditionalSwapChain'
-	}
+	else
+		device = nullptr;
 
 	const auto orig = _orig;
 	const bool extended_interface = _extended_interface;
@@ -131,6 +130,11 @@ ULONG   STDMETHODCALLTYPE Direct3DSwapChain9::Release()
 		reshade::log::message(reshade::log::level::warning, "Reference count for IDirect3DSwapChain9%s object %p (%p) is inconsistent (%lu).", extended_interface ? "Ex" : "", this, orig, ref_orig);
 
 	operator delete(this, sizeof(Direct3DSwapChain9));
+
+	// Remove the reference that was added in 'Direct3DDevice9::CreateAdditionalSwapChain' (after the effect runtime was destroyed above, since that still accesses the device)
+	if (device)
+		device->Release();
+
 	return 0;
 }
 
@@ -140,7 +144,7 @@ HRESULT STDMETHODCALLTYPE Direct3DSwapChain9::Present(const RECT *pSourceRect, c
 
 	const HRESULT hr = _orig->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags);
 
-	on_finish_present(hr);
+	on_finish_present(hr, dwFlags);
 
 	return hr;
 }
@@ -221,6 +225,8 @@ void Direct3DSwapChain9::on_init(bool resize)
 }
 void Direct3DSwapChain9::on_reset(bool resize)
 {
+	_was_still_drawing_last_frame = false;
+
 	// May be called without a previous call to 'on_init' if a device reset had failed
 	if (_is_initialized)
 	{
@@ -246,9 +252,8 @@ void Direct3DSwapChain9::on_present(const RECT *source_rect, [[maybe_unused]] co
 		return;
 
 	// Also skip when the same frame is presented multiple times
-	if ((flags & D3DPRESENT_DONOTWAIT) != 0 && _was_still_drawing_last_frame)
+	if (_was_still_drawing_last_frame)
 		return;
-	assert(!_was_still_drawing_last_frame);
 
 	assert(_is_initialized);
 
@@ -274,8 +279,11 @@ void Direct3DSwapChain9::on_present(const RECT *source_rect, [[maybe_unused]] co
 	}
 }
 
-void Direct3DSwapChain9::on_finish_present(HRESULT hr)
+void Direct3DSwapChain9::on_finish_present(HRESULT hr, DWORD flags)
 {
+	if ((flags & D3DPRESENT_DONOTFLIP) != 0)
+		return;
+
 	_was_still_drawing_last_frame = (hr == D3DERR_WASSTILLDRAWING);
 
 	// Ignore D3DERR_DEVICELOST, since it can frequently occur when minimizing out of exclusive fullscreen

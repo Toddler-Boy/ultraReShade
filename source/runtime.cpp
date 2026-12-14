@@ -4,7 +4,7 @@
  */
 
 #include "runtime.hpp"
-#include "runtime_internal.hpp"
+#include "runtime_effect.hpp"
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
 #include "effect_front.hpp"
@@ -14,7 +14,6 @@
 #include "dll_resources.hpp"
 #include "ini_file.hpp"
 #include "addon_manager.hpp"
-#include "input.hpp"
 #include "reshade_api_object_impl.hpp"
 #include "runtime_manager.hpp"
 #include "ultra_addon_reload.hpp"
@@ -357,6 +356,11 @@ reshade::runtime::~runtime()
 
 	deinit_gui();
 #endif
+
+	// Ensure this effect runtime no longer contributes to input blocking after it was destroyed
+	block_mouse_input(false);
+	block_keyboard_input(false);
+	block_mouse_cursor_warping(false);
 }
 
 bool reshade::runtime::on_init()
@@ -433,29 +437,24 @@ bool reshade::runtime::on_init()
 				goto exit_failure;
 			}
 
-			api::sampler_desc sampler_desc = {};
-			sampler_desc.filter = api::filter_mode::min_mag_mip_point;
-			sampler_desc.address_u = api::texture_address_mode::clamp;
-			sampler_desc.address_v = api::texture_address_mode::clamp;
-			sampler_desc.address_w = api::texture_address_mode::clamp;
-
-			api::pipeline_layout_param layout_params[2];
-			layout_params[0] = api::descriptor_range { 0, 0, 0, 1, api::shader_stage::all, 1, api::descriptor_type::sampler };
-			layout_params[1] = api::descriptor_range { 0, 0, 0, 1, api::shader_stage::all, 1, api::descriptor_type::shader_resource_view };
-
-			const resources::data_resource vs = resources::load_data_resource(IDR_FULLSCREEN_VS);
-			const resources::data_resource ps = resources::load_data_resource(IDR_COPY_PS);
-
-			api::shader_desc vs_desc = { vs.data, vs.data_size };
-			api::shader_desc ps_desc = { ps.data, ps.data_size };
+			api::pipeline_layout_param layout_params[1];
+			layout_params[0] = api::descriptor_range { 0, 0, 0, 1, api::shader_stage::all, 1, api::descriptor_type::shader_resource_view };
 
 			std::vector<api::pipeline_subobject> subobjects;
+
+			const resources::data_resource vs = resources::load_data_resource(IDR_FULLSCREEN_VS);
+			api::shader_desc vs_desc = { vs.data, vs.data_size };
 			subobjects.push_back({ api::pipeline_subobject_type::vertex_shader, 1, &vs_desc });
+
+			const resources::data_resource ps = resources::load_data_resource(IDR_COPY_PS);
+			api::shader_desc ps_desc = { ps.data, ps.data_size };
 			subobjects.push_back({ api::pipeline_subobject_type::pixel_shader, 1, &ps_desc });
 
-			if (!_device->create_pipeline_layout(2, layout_params, &_copy_pipeline_layout) ||
-				!_device->create_pipeline(_copy_pipeline_layout, static_cast<uint32_t>(subobjects.size()), subobjects.data(), &_copy_pipeline) ||
-				!_device->create_sampler(sampler_desc, &_copy_sampler_state))
+			api::primitive_topology topology = api::primitive_topology::triangle_list;
+			subobjects.push_back({ api::pipeline_subobject_type::primitive_topology, 1, &topology });
+
+			if (!_device->create_pipeline_layout(1, layout_params, &_copy_pipeline_layout) ||
+				!_device->create_pipeline(_copy_pipeline_layout, static_cast<uint32_t>(subobjects.size()), subobjects.data(), &_copy_pipeline))
 			{
 				log::message(log::level::error, "Failed to create copy pipeline!");
 				goto exit_failure;
@@ -486,7 +485,7 @@ bool reshade::runtime::on_init()
 
 	// Create effect color and stencil resource
 	{
-		api::format stencil_format = api::format::unknown;
+		_stencil_format = api::format::unknown;
 
 		// Find a supported stencil format with the smallest footprint (since the depth component is not used)
 		constexpr api::format possible_stencil_formats[] = {
@@ -500,12 +499,12 @@ bool reshade::runtime::on_init()
 		{
 			if (_device->check_format_support(format, api::resource_usage::depth_stencil))
 			{
-				stencil_format = format;
+				_stencil_format = format;
 				break;
 			}
 		}
 
-		if (add_effect_permutation(_width, _height, _back_buffer_format, stencil_format, _back_buffer_color_space) != 0)
+		if (add_effect_permutation(_width, _height, _back_buffer_format, _back_buffer_color_space) != 0)
 			goto exit_failure;
 	}
 
@@ -540,16 +539,6 @@ bool reshade::runtime::on_init()
 	if (!init_imgui_resources())
 		goto exit_failure;
 #endif
-
-	{
-		const input::window_handle window = get_hwnd();
-		if (window != nullptr)
-			_input = input::register_window(window);
-		else
-			_input.reset();
-
-		_primary_input_handler = _input.use_count() == 1 || (_input == nullptr && _input_gamepad != nullptr);
-	}
 
 	// Reset frame count to zero so effects are loaded in 'update_effects'
 	_frame_count = 0;
@@ -587,8 +576,6 @@ exit_failure:
 	_copy_pipeline = {};
 	_device->destroy_pipeline_layout(_copy_pipeline_layout);
 	_copy_pipeline_layout = {};
-	_device->destroy_sampler(_copy_sampler_state);
-	_copy_sampler_state = {};
 
 	_device->destroy_resource(_back_buffer_resolved);
 	_back_buffer_resolved = {};
@@ -643,8 +630,6 @@ void reshade::runtime::on_reset()
 	_copy_pipeline = {};
 	_device->destroy_pipeline_layout(_copy_pipeline_layout);
 	_copy_pipeline_layout = {};
-	_device->destroy_sampler(_copy_sampler_state);
-	_copy_sampler_state = {};
 
 	_device->destroy_resource(_back_buffer_resolved);
 	_back_buffer_resolved = {};
@@ -712,9 +697,7 @@ void reshade::runtime::on_present()
 	}
 
 	// Lock input so it cannot be modified by other threads while we are reading it here
-	std::unique_lock<std::recursive_mutex> input_lock;
-	if (_input != nullptr)
-		input_lock = _input->lock();
+	const std::unique_lock<std::recursive_mutex> input_lock = lock_input();
 
 	if (has_addon_event<addon_event::ultra_begin_present>())
 	{
@@ -769,15 +752,15 @@ void reshade::runtime::on_present()
 	_should_save_screenshot = false;
 
 	// Handle keyboard shortcuts
-	if (!_ignore_shortcuts && _input != nullptr)
+	if (!_ignore_shortcuts)
 	{
-		if (_input->is_key_pressed(_effects_key_data, _force_shortcut_modifiers))
+		if (is_key_pressed(_effects_key_data))
 		{
 			if (!invoke_addon_event<addon_event::reshade_set_effects_state>(this, !_effects_enabled))
 				_effects_enabled = !_effects_enabled;
 		}
 
-		if (_input->is_key_pressed(_screenshot_key_data, _force_shortcut_modifiers))
+		if (is_key_pressed(_screenshot_key_data))
 		{
 			_screenshot_count++;
 			_should_save_screenshot = true; // Remember that we want to save a screenshot next frame
@@ -786,7 +769,7 @@ void reshade::runtime::on_present()
 		// Do not allow the following shortcuts while effects are being loaded or initialized (since they affect that state)
 		if (!is_loading())
 		{
-			if (_input->is_key_pressed(_reload_key_data, _force_shortcut_modifiers))
+			if (is_key_pressed(_reload_key_data))
 				reload_effects();
 		}
 	}
@@ -808,8 +791,7 @@ void reshade::runtime::on_present()
 
 			cmd_list->bind_pipeline(api::pipeline_stage::all_graphics, _copy_pipeline);
 
-			cmd_list->push_descriptors(api::shader_stage::pixel, _copy_pipeline_layout, 0, api::descriptor_table_update { {}, 0, 0, 1, api::descriptor_type::sampler, &_copy_sampler_state });
-			cmd_list->push_descriptors(api::shader_stage::pixel, _copy_pipeline_layout, 1, api::descriptor_table_update { {}, 0, 0, 1, api::descriptor_type::shader_resource_view, &_back_buffer_resolved_srv });
+			cmd_list->push_descriptors(api::shader_stage::pixel, _copy_pipeline_layout, 0, api::descriptor_table_update { {}, 0, 0, 1, api::descriptor_type::shader_resource_view, &_back_buffer_resolved_srv });
 
 			const api::viewport viewport = { 0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height), 0.0f, 1.0f };
 			cmd_list->bind_viewports(0, 1, &viewport);
@@ -841,11 +823,19 @@ void reshade::runtime::on_present()
 	_is_in_present_call = false;
 	_effects_rendered_this_frame = false;
 
+	// Backup key states from the last processed frame so that state transitions can be identified
+	std::copy_n(_keys, std::size(_keys), _last_keys);
+
 	// Update input status
-	if (_primary_input_handler && _input != nullptr)
-		_input->next_frame();
-	if (_primary_input_handler && _input_gamepad != nullptr)
-		_input_gamepad->next_frame();
+	for (uint8_t &state : _keys)
+		state &= ~0x18;
+
+	_text_input.clear();
+	_mouse_wheel_delta = 0;
+	_last_mouse_position[0] = _mouse_position[0];
+	_last_mouse_position[1] = _mouse_position[1];
+
+	next_input_frame();
 
 	// Save modified settings
 	if (!ini_file::flush_cache())
@@ -939,11 +929,6 @@ static reshade::ultra::HdrGameFormats hdr_game_formats(const reshade::ini_file &
 void reshade::runtime::load_config()
 {
 	const ini_file &config = global_config();
-
-	if (config.get("INPUT", "GamepadNavigation"))
-		_input_gamepad = input_gamepad::load();
-	else
-		_input_gamepad.reset();
 
 	const auto config_get = [&config](const std::string &section, const std::string &key, auto &values) {
 		return config.get(section, key, values);
@@ -1386,16 +1371,18 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 		else
 			shader_model = 50; // D3D11 and D3D12: nothing generated needs 5.1
 
+		reshadefx::parser parser;
+
 		if ((_renderer_id & 0xF0000) == 0)
-			codegen.reset(reshadefx::create_codegen_dxbc(shader_model, !_no_debug_info, _performance_mode, _performance_mode ? 3 : 1));
+			parser.set_codegen_dxbc(shader_model, !_no_debug_info, _performance_mode ? 3 : 1);
 		else if (_renderer_id < 0x20000)
-			codegen.reset(reshadefx::create_codegen_glsl(false, !_no_debug_info, _performance_mode, false, true));
+			parser.set_codegen_glsl(false, !_no_debug_info, _performance_mode, false, true);
 		else // Vulkan uses SPIR-V input
-			codegen.reset(reshadefx::create_codegen_spirv(true, !_no_debug_info, _performance_mode, false, false));
+			parser.set_codegen_spirv(true, !_no_debug_info, _performance_mode, false, false);
 
 		// The binaries come from the set built with the effect, then from the cache all games share; the compiler is asked for the rest
 		prebuilt = ultra::prebuiltBinaries(source_file);
-		codegen->load_binary = [&binary_sources, set = prebuilt.get()](const std::string &key, std::string &binary) {
+		parser.output()->load_binary = [&binary_sources, set = prebuilt.get()](const std::string &key, std::string &binary) {
 			if (set != nullptr && set->find(key, binary))
 			{
 				++binary_sources.prebuilt;
@@ -1408,17 +1395,16 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 			}
 			return false;
 		};
-		codegen->save_binary = [](const std::string &key, const std::string &binary) { ultra::saveCachedBinary(key, binary); };
-
-		reshadefx::parser parser;
+		parser.output()->save_binary = [](const std::string &key, const std::string &binary) { ultra::saveCachedBinary(key, binary); };
 
 		// Compile the pre-processed source code (try the compile even if the preprocessor step failed to get additional error information)
-		compiled = parser.parse(std::move(source), codegen.get());
+		compiled = parser.parse(std::move(source));
 
 		// Append parser errors to the error list
 		errors  += parser.errors();
 
 		// Write result to effect module
+		codegen.reset(parser.output_release());
 		permutation.module = codegen->module();
 		permutation.module.resolve_screen_sizes(_width, _height);
 
@@ -1485,7 +1471,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					!std::equal(
 						permutation.module.uniforms.begin(), permutation.module.uniforms.end(),
 						effect.permutations[0].module.uniforms.begin(), effect.permutations[0].module.uniforms.end(),
-						[](const reshadefx::uniform &lhs_variable, const reshadefx::uniform &rhs_variable) {
+						[](const reshadefx::effect::uniform &lhs_variable, const reshadefx::effect::uniform &rhs_variable) {
 							return lhs_variable.offset == rhs_variable.offset && lhs_variable.size == rhs_variable.size && lhs_variable.type == rhs_variable.type && lhs_variable.name == rhs_variable.name;
 						}))
 				{
@@ -1496,7 +1482,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					std::transform(
 						permutation.module.uniforms.begin(), permutation.module.uniforms.end(),
 						std::back_inserter(lhs_uniform_names),
-						[](const reshadefx::uniform &variable) { return variable.name; });
+						[](const reshadefx::effect::uniform &variable) { return variable.name; });
 					std::sort(lhs_uniform_names.begin(), lhs_uniform_names.end());
 
 					std::vector<std::string> rhs_uniform_names;
@@ -1504,7 +1490,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					std::transform(
 						effect.permutations[0].module.uniforms.begin(), effect.permutations[0].module.uniforms.end(),
 						std::back_inserter(rhs_uniform_names),
-						[](const reshadefx::uniform &variable) { return variable.name; });
+						[](const reshadefx::effect::uniform &variable) { return variable.name; });
 					std::sort(rhs_uniform_names.begin(), rhs_uniform_names.end());
 
 					std::vector<std::string> different_uniform_names;
@@ -1530,7 +1516,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 				if (!std::equal(
 						permutation.module.techniques.begin(), permutation.module.techniques.end(),
 						effect.permutations[0].module.techniques.begin(), effect.permutations[0].module.techniques.end(),
-						[](const reshadefx::technique &lhs_tech, const reshadefx::technique &rhs_tech) {
+						[](const reshadefx::effect::technique &lhs_tech, const reshadefx::effect::technique &rhs_tech) {
 							return lhs_tech.name == rhs_tech.name;
 						}))
 				{
@@ -1541,7 +1527,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					std::transform(
 						permutation.module.techniques.begin(), permutation.module.techniques.end(),
 						std::back_inserter(lhs_technique_names),
-						[](const reshadefx::technique &tech) { return tech.name; });
+						[](const reshadefx::effect::technique &tech) { return tech.name; });
 					std::sort(lhs_technique_names.begin(), lhs_technique_names.end());
 
 					std::vector<std::string> rhs_technique_names;
@@ -1549,7 +1535,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					std::transform(
 						effect.permutations[0].module.techniques.begin(), effect.permutations[0].module.techniques.end(),
 						std::back_inserter(rhs_technique_names),
-						[](const reshadefx::technique &tech) { return tech.name; });
+						[](const reshadefx::effect::technique &tech) { return tech.name; });
 					std::sort(rhs_technique_names.begin(), rhs_technique_names.end());
 
 					std::vector<std::string> different_technique_names;
@@ -1578,7 +1564,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 			{
 				const ultra::EffectFileSettings *const settings = _effect_settings.fileSettings(effect_name);
 
-				for (reshadefx::uniform &spec_constant : permutation.module.spec_constants)
+				for (reshadefx::effect::uniform &spec_constant : permutation.module.spec_constants)
 				{
 					const std::vector<double> *numbers = nullptr;
 					if (settings != nullptr)
@@ -1602,9 +1588,6 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 						}
 					}
 				}
-
-				// Update specialization constant values for when code is generated below in 'assemble_code_for_entry_point'
-				codegen->module().spec_constants = permutation.module.spec_constants;
 			}
 		}
 	}
@@ -1678,7 +1661,7 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 
 				if (existing_texture->semantic == "COLOR" && api::format_bit_depth(_effect_permutations[permutation_index].color_format) != 8)
 				{
-					for (const reshadefx::sampler &sampler_info : permutation.module.samplers)
+					for (const reshadefx::effect::sampler &sampler_info : permutation.module.samplers)
 					{
 						if (sampler_info.srgb && sampler_info.texture_name == new_texture.unique_name)
 						{
@@ -1706,23 +1689,23 @@ bool reshade::runtime::load_effect(const std::filesystem::path &source_file, siz
 					existing_texture != _textures.end())
 				{
 					// Overwrite referenced texture in samplers with the pooled one
-					for (reshadefx::sampler &sampler_info : permutation.module.samplers)
+					for (reshadefx::effect::sampler &sampler_info : permutation.module.samplers)
 					{
 						if (new_texture.unique_name == sampler_info.texture_name)
 							sampler_info.texture_name = existing_texture->unique_name;
 					}
 
 					// Overwrite referenced texture in storages with the pooled one
-					for (reshadefx::storage &storage_info : permutation.module.storages)
+					for (reshadefx::effect::storage &storage_info : permutation.module.storages)
 					{
 						if (new_texture.unique_name == storage_info.texture_name)
 							storage_info.texture_name = existing_texture->unique_name;
 					}
 
 					// Overwrite referenced texture in render targets with the pooled one
-					for (reshadefx::technique &tech : permutation.module.techniques)
+					for (reshadefx::effect::technique &tech : permutation.module.techniques)
 					{
-						for (reshadefx::pass &pass : tech.passes)
+						for (reshadefx::effect::pass &pass : tech.passes)
 						{
 							std::replace(std::begin(pass.render_target_names), std::end(pass.render_target_names), new_texture.unique_name, existing_texture->unique_name);
 						}
@@ -1931,7 +1914,7 @@ auto reshade::runtime::start_effect_creation(size_t effect_index, size_t permuta
 	creation->target_width = _effect_permutations[permutation_index].width;
 	creation->target_height = _effect_permutations[permutation_index].height;
 	creation->target_color_format = _effect_permutations[permutation_index].color_format;
-	creation->target_stencil_format = _effect_permutations[permutation_index].stencil_format;
+	creation->target_stencil_format = _effect_permutations[permutation_index].stencil_dsv != 0 ? _stencil_format : api::format::unknown;
 
 	if (creation->is_async)
 	{
@@ -1987,7 +1970,7 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				continue;
 
 			// D3D12 uploads through a buffer that waits for the GPU each time: this one stays until the GPU used it instead
-			if (creation.is_async && _device->get_api() == api::device_api::d3d12 && tex.type == reshadefx::texture_type::texture_2d &&
+			if (creation.is_async && _device->get_api() == api::device_api::d3d12 && tex.type == reshadefx::effect::texture_type::texture_2d &&
 				_device->create_resource(api::resource_desc(tex.width, tex.height, 1, 1, _device->get_resource_desc(tex.resource).texture.format, 1, api::memory_heap::upload, api::resource_usage::copy_source), nullptr, api::resource_usage::cpu_access, &image.upload))
 			{
 				if (api::subresource_data mapped;
@@ -2015,11 +1998,14 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 	// Build specialization constants
 	std::vector<uint32_t> spec_data;
 	std::vector<uint32_t> spec_constants;
-	for (const reshadefx::uniform &spec_constant : permutation.module.spec_constants)
+	for (const reshadefx::effect::uniform &spec_constant : permutation.module.spec_constants)
 	{
-		uint32_t id = static_cast<uint32_t>(spec_constants.size());
-		spec_data.push_back(spec_constant.initializer_value.as_uint[0]);
-		spec_constants.push_back(id);
+		// Each scalar component has its own specialization constant ID, assigned consecutively
+		for (uint32_t i = 0; i < spec_constant.type.components(); ++i)
+		{
+			spec_constants.push_back(static_cast<uint32_t>(spec_constants.size()));
+			spec_data.push_back(spec_constant.initializer_value.as_uint[i]);
+		}
 	}
 
 	// Initialize bindings
@@ -2062,17 +2048,17 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 	uav_range.visibility = api::shader_stage::vertex | api::shader_stage::pixel | api::shader_stage::compute;
 
 	size_t total_pass_count = 0;
-	for (const reshadefx::technique &tech : permutation.module.techniques)
+	for (const reshadefx::effect::technique &tech : permutation.module.techniques)
 	{
 		total_pass_count += tech.passes.size();
 
-		for (const reshadefx::pass &pass : tech.passes)
+		for (const reshadefx::effect::pass &pass : tech.passes)
 		{
-			for (const reshadefx::sampler_binding &binding : pass.sampler_bindings)
+			for (const reshadefx::effect::sampler_binding &binding : pass.sampler_bindings)
 				sampler_range.count = std::max(sampler_range.count, binding.entry_point_binding + 1);
-			for (const reshadefx::texture_binding &binding : pass.texture_bindings)
+			for (const reshadefx::effect::texture_binding &binding : pass.texture_bindings)
 				srv_range.count = std::max(srv_range.count, binding.entry_point_binding + 1);
-			for (const reshadefx::storage_binding &binding : pass.storage_bindings)
+			for (const reshadefx::effect::storage_binding &binding : pass.storage_bindings)
 				uav_range.count = std::max(uav_range.count, binding.entry_point_binding + 1);
 		}
 	}
@@ -2224,12 +2210,10 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				cs_desc.code = cs.data();
 				cs_desc.code_size = cs.size();
 				if (_renderer_id & 0x20000)
-				{
 					cs_desc.entry_point = pass.cs_entry_point.c_str();
-					cs_desc.spec_constants = static_cast<uint32_t>(permutation.module.spec_constants.size());
-					cs_desc.spec_constant_ids = spec_constants.data();
-					cs_desc.spec_constant_values = spec_data.data();
-				}
+				cs_desc.spec_constants = static_cast<uint32_t>(spec_constants.size());
+				cs_desc.spec_constant_ids = spec_constants.data();
+				cs_desc.spec_constant_values = spec_data.data();
 
 				subobjects.push_back({ api::pipeline_subobject_type::compute_shader, 1, &cs_desc });
 
@@ -2250,12 +2234,10 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 					vs_desc.code = vs.data();
 					vs_desc.code_size = vs.size();
 					if (_renderer_id & 0x20000)
-					{
 						vs_desc.entry_point = pass.vs_entry_point.c_str();
-						vs_desc.spec_constants = static_cast<uint32_t>(permutation.module.spec_constants.size());
-						vs_desc.spec_constant_ids = spec_constants.data();
-						vs_desc.spec_constant_values = spec_data.data();
-					}
+					vs_desc.spec_constants = static_cast<uint32_t>(spec_constants.size());
+					vs_desc.spec_constant_ids = spec_constants.data();
+					vs_desc.spec_constant_values = spec_data.data();
 
 					subobjects.push_back({ api::pipeline_subobject_type::vertex_shader, 1, &vs_desc });
 				}
@@ -2267,12 +2249,10 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 					ps_desc.code = ps.data();
 					ps_desc.code_size = ps.size();
 					if (_renderer_id & 0x20000)
-					{
 						ps_desc.entry_point = pass.ps_entry_point.c_str();
-						ps_desc.spec_constants = static_cast<uint32_t>(permutation.module.spec_constants.size());
-						ps_desc.spec_constant_ids = spec_constants.data();
-						ps_desc.spec_constant_values = spec_data.data();
-					}
+					ps_desc.spec_constants = static_cast<uint32_t>(spec_constants.size());
+					ps_desc.spec_constant_ids = spec_constants.data();
+					ps_desc.spec_constant_values = spec_data.data();
 
 					subobjects.push_back({ api::pipeline_subobject_type::pixel_shader, 1, &ps_desc });
 				}
@@ -2321,7 +2301,8 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				// Only need to attach stencil if stencil is actually used in this pass
 				if (pass.stencil_enable &&
 					pass.viewport_width == creation.target_width &&
-					pass.viewport_height == creation.target_height)
+					pass.viewport_height == creation.target_height &&
+					creation.target_stencil_format != api::format::unknown)
 				{
 					subobjects.push_back({ api::pipeline_subobject_type::depth_stencil_format, 1, &creation.target_stencil_format });
 				}
@@ -2331,30 +2312,30 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				api::primitive_topology topology = static_cast<api::primitive_topology>(pass.topology);
 				subobjects.push_back({ api::pipeline_subobject_type::primitive_topology, 1, &topology });
 
-				const auto convert_blend_op = [](reshadefx::blend_op value) {
+				const auto convert_blend_op = [](reshadefx::effect::blend_op value) {
 					switch (value)
 					{
 					default:
-					case reshadefx::blend_op::add: return api::blend_op::add;
-					case reshadefx::blend_op::subtract: return api::blend_op::subtract;
-					case reshadefx::blend_op::reverse_subtract: return api::blend_op::reverse_subtract;
-					case reshadefx::blend_op::min: return api::blend_op::min;
-					case reshadefx::blend_op::max: return api::blend_op::max;
+					case reshadefx::effect::blend_op::add: return api::blend_op::add;
+					case reshadefx::effect::blend_op::subtract: return api::blend_op::subtract;
+					case reshadefx::effect::blend_op::reverse_subtract: return api::blend_op::reverse_subtract;
+					case reshadefx::effect::blend_op::min: return api::blend_op::min;
+					case reshadefx::effect::blend_op::max: return api::blend_op::max;
 					}
 				};
-				const auto convert_blend_factor = [](reshadefx::blend_factor value) {
+				const auto convert_blend_factor = [](reshadefx::effect::blend_factor value) {
 					switch (value) {
-					case reshadefx::blend_factor::zero: return api::blend_factor::zero;
+					case reshadefx::effect::blend_factor::zero: return api::blend_factor::zero;
 					default:
-					case reshadefx::blend_factor::one: return api::blend_factor::one;
-					case reshadefx::blend_factor::source_color: return api::blend_factor::source_color;
-					case reshadefx::blend_factor::one_minus_source_color: return api::blend_factor::one_minus_source_color;
-					case reshadefx::blend_factor::dest_color: return api::blend_factor::dest_color;
-					case reshadefx::blend_factor::one_minus_dest_color: return api::blend_factor::one_minus_dest_color;
-					case reshadefx::blend_factor::source_alpha: return api::blend_factor::source_alpha;
-					case reshadefx::blend_factor::one_minus_source_alpha: return api::blend_factor::one_minus_source_alpha;
-					case reshadefx::blend_factor::dest_alpha: return api::blend_factor::dest_alpha;
-					case reshadefx::blend_factor::one_minus_dest_alpha: return api::blend_factor::one_minus_dest_alpha;
+					case reshadefx::effect::blend_factor::one: return api::blend_factor::one;
+					case reshadefx::effect::blend_factor::source_color: return api::blend_factor::source_color;
+					case reshadefx::effect::blend_factor::one_minus_source_color: return api::blend_factor::one_minus_source_color;
+					case reshadefx::effect::blend_factor::dest_color: return api::blend_factor::dest_color;
+					case reshadefx::effect::blend_factor::one_minus_dest_color: return api::blend_factor::one_minus_dest_color;
+					case reshadefx::effect::blend_factor::source_alpha: return api::blend_factor::source_alpha;
+					case reshadefx::effect::blend_factor::one_minus_source_alpha: return api::blend_factor::one_minus_source_alpha;
+					case reshadefx::effect::blend_factor::dest_alpha: return api::blend_factor::dest_alpha;
+					case reshadefx::effect::blend_factor::one_minus_dest_alpha: return api::blend_factor::one_minus_dest_alpha;
 					}
 				};
 
@@ -2379,31 +2360,31 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 
 				subobjects.push_back({ api::pipeline_subobject_type::rasterizer_state, 1, &rasterizer_state });
 
-				const auto convert_stencil_op = [](reshadefx::stencil_op value) {
+				const auto convert_stencil_op = [](reshadefx::effect::stencil_op value) {
 					switch (value) {
-					case reshadefx::stencil_op::zero: return api::stencil_op::zero;
+					case reshadefx::effect::stencil_op::zero: return api::stencil_op::zero;
 					default:
-					case reshadefx::stencil_op::keep: return api::stencil_op::keep;
-					case reshadefx::stencil_op::replace: return api::stencil_op::replace;
-					case reshadefx::stencil_op::increment_saturate: return api::stencil_op::increment_saturate;
-					case reshadefx::stencil_op::decrement_saturate: return api::stencil_op::decrement_saturate;
-					case reshadefx::stencil_op::invert: return api::stencil_op::invert;
-					case reshadefx::stencil_op::increment: return api::stencil_op::increment;
-					case reshadefx::stencil_op::decrement: return api::stencil_op::decrement;
+					case reshadefx::effect::stencil_op::keep: return api::stencil_op::keep;
+					case reshadefx::effect::stencil_op::replace: return api::stencil_op::replace;
+					case reshadefx::effect::stencil_op::increment_saturate: return api::stencil_op::increment_saturate;
+					case reshadefx::effect::stencil_op::decrement_saturate: return api::stencil_op::decrement_saturate;
+					case reshadefx::effect::stencil_op::invert: return api::stencil_op::invert;
+					case reshadefx::effect::stencil_op::increment: return api::stencil_op::increment;
+					case reshadefx::effect::stencil_op::decrement: return api::stencil_op::decrement;
 					}
 				};
-				const auto convert_stencil_func = [](reshadefx::stencil_func value) {
+				const auto convert_stencil_func = [](reshadefx::effect::stencil_func value) {
 					switch (value)
 					{
-					case reshadefx::stencil_func::never: return api::compare_op::never;
-					case reshadefx::stencil_func::less: return api::compare_op::less;
-					case reshadefx::stencil_func::equal: return api::compare_op::equal;
-					case reshadefx::stencil_func::less_equal: return api::compare_op::less_equal;
-					case reshadefx::stencil_func::greater: return api::compare_op::greater;
-					case reshadefx::stencil_func::not_equal: return api::compare_op::not_equal;
-					case reshadefx::stencil_func::greater_equal: return api::compare_op::greater_equal;
+					case reshadefx::effect::stencil_func::never: return api::compare_op::never;
+					case reshadefx::effect::stencil_func::less: return api::compare_op::less;
+					case reshadefx::effect::stencil_func::equal: return api::compare_op::equal;
+					case reshadefx::effect::stencil_func::less_equal: return api::compare_op::less_equal;
+					case reshadefx::effect::stencil_func::greater: return api::compare_op::greater;
+					case reshadefx::effect::stencil_func::not_equal: return api::compare_op::not_equal;
+					case reshadefx::effect::stencil_func::greater_equal: return api::compare_op::greater_equal;
 					default:
-					case reshadefx::stencil_func::always: return api::compare_op::always;
+					case reshadefx::effect::stencil_func::always: return api::compare_op::always;
 					}
 				};
 
@@ -2436,7 +2417,7 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				}
 			}
 
-			for (const reshadefx::sampler_binding &binding : pass.sampler_bindings)
+			for (const reshadefx::effect::sampler_binding &binding : pass.sampler_bindings)
 			{
 				if (!sampler_with_resource_view)
 				{
@@ -2452,7 +2433,7 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 
 				api::sampler &sampler = sampler_descriptors[pass_index_in_effect * sampler_range.count + binding.entry_point_binding].sampler;
 
-				const reshadefx::sampler &sampler_info = permutation.module.samplers[binding.index];
+				const reshadefx::effect::sampler &sampler_info = permutation.module.samplers[binding.index];
 
 				api::sampler_desc desc;
 				desc.filter = static_cast<api::filter_mode>(sampler_info.filter);
@@ -2499,7 +2480,7 @@ void reshade::runtime::run_effect_creation(effect_creation &creation)
 				write.descriptors = &sampler;
 			}
 
-			for (const reshadefx::storage_binding &binding : pass.storage_bindings)
+			for (const reshadefx::effect::storage_binding &binding : pass.storage_bindings)
 			{
 				const auto storage_texture = std::find_if(creation.textures.cbegin(), creation.textures.cend(),
 					[&unique_name = permutation.module.storages[binding.index].texture_name](const texture &item) {
@@ -2625,7 +2606,7 @@ bool reshade::runtime::finish_effect_creation(effect_creation &creation)
 			pass.generate_mipmap_views = std::move(created.generate_mipmap_views);
 
 			// The views go in here, on the render thread, since the add-ons change the bindings of semantics between frames
-			for (const reshadefx::texture_binding &binding : pass.texture_bindings)
+			for (const reshadefx::effect::texture_binding &binding : pass.texture_bindings)
 			{
 				const auto sampler_texture = std::find_if(_textures.cbegin(), _textures.cend(),
 					[&unique_name = permutation.module.samplers[binding.index].texture_name](const texture &item) {
@@ -2678,7 +2659,7 @@ bool reshade::runtime::finish_effect_creation(effect_creation &creation)
 				assert(srv != 0);
 			}
 
-			for (const reshadefx::storage_binding &binding : pass.storage_bindings)
+			for (const reshadefx::effect::storage_binding &binding : pass.storage_bindings)
 			{
 				const auto storage_texture = std::find_if(_textures.cbegin(), _textures.cend(),
 					[&unique_name = permutation.module.storages[binding.index].texture_name](const texture &item) {
@@ -2962,53 +2943,53 @@ static const void *resize_texture_data(const reshade::texture &tex, uint32_t wid
 	stbir_pixel_layout pixel_layout;
 	switch (tex.format)
 	{
-	case reshadefx::texture_format::r8:
+	case reshadefx::effect::texture_format::r8:
 		pixel_size = 1 * 1;
 		data_type = STBIR_TYPE_UINT8;
 		pixel_layout = STBIR_1CHANNEL;
 		break;
-	case reshadefx::texture_format::r32f:
+	case reshadefx::effect::texture_format::r32f:
 		pixel_size = 4 * 1;
 		data_type = STBIR_TYPE_FLOAT;
 		pixel_layout = STBIR_1CHANNEL;
 		break;
-	case reshadefx::texture_format::rg8:
+	case reshadefx::effect::texture_format::rg8:
 		pixel_size = 1 * 2;
 		data_type = STBIR_TYPE_UINT8;
 		pixel_layout = STBIR_2CHANNEL;
 		break;
-	case reshadefx::texture_format::rg16:
+	case reshadefx::effect::texture_format::rg16:
 		pixel_size = 2 * 2;
 		data_type = STBIR_TYPE_UINT16;
 		pixel_layout = STBIR_2CHANNEL;
 		break;
-	case reshadefx::texture_format::rg16f:
+	case reshadefx::effect::texture_format::rg16f:
 		pixel_size = 2 * 2;
 		data_type = STBIR_TYPE_HALF_FLOAT;
 		pixel_layout = STBIR_2CHANNEL;
 		break;
-	case reshadefx::texture_format::rg32f:
+	case reshadefx::effect::texture_format::rg32f:
 		pixel_size = 4 * 2;
 		data_type = STBIR_TYPE_FLOAT;
 		pixel_layout = STBIR_2CHANNEL;
 		break;
-	case reshadefx::texture_format::rgba8:
-	case reshadefx::texture_format::rgb10a2:
+	case reshadefx::effect::texture_format::rgba8:
+	case reshadefx::effect::texture_format::rgb10a2:
 		pixel_size = 1 * 4;
 		data_type = STBIR_TYPE_UINT8;
 		pixel_layout = STBIR_RGBA;
 		break;
-	case reshadefx::texture_format::rgba16:
+	case reshadefx::effect::texture_format::rgba16:
 		pixel_size = 2 * 4;
 		data_type = STBIR_TYPE_UINT16;
 		pixel_layout = STBIR_RGBA;
 		break;
-	case reshadefx::texture_format::rgba16f:
+	case reshadefx::effect::texture_format::rgba16f:
 		pixel_size = 2 * 4;
 		data_type = STBIR_TYPE_HALF_FLOAT;
 		pixel_layout = STBIR_RGBA;
 		break;
-	case reshadefx::texture_format::rgba32f:
+	case reshadefx::effect::texture_format::rgba32f:
 		pixel_size = 4 * 4;
 		data_type = STBIR_TYPE_FLOAT;
 		pixel_layout = STBIR_RGBA;
@@ -3042,9 +3023,9 @@ bool reshade::runtime::load_texture_image(const texture &tex, const std::vector<
 	void *pixels = nullptr;
 	int width = 0, height = 1, depth = 1, channels = 0;
 	const bool is_floating_point_format =
-		tex.format == reshadefx::texture_format::r32f ||
-		tex.format == reshadefx::texture_format::rg32f ||
-		tex.format == reshadefx::texture_format::rgba32f;
+		tex.format == reshadefx::effect::texture_format::r32f ||
+		tex.format == reshadefx::effect::texture_format::rg32f ||
+		tex.format == reshadefx::effect::texture_format::rgba32f;
 
 	if (FILE *const file = _wfsopen(source_path.c_str(), L"rb", SH_DENYNO))
 	{
@@ -3170,26 +3151,26 @@ bool reshade::runtime::load_texture_image(const texture &tex, const std::vector<
 	// Collapse data to the correct number of components per pixel based on the texture format
 	switch (tex.format)
 	{
-	case reshadefx::texture_format::r8:
+	case reshadefx::effect::texture_format::r8:
 		for (size_t i = 4, k = 1; i < static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(depth) * 4; i += 4, k += 1)
 			static_cast<stbi_uc *>(pixels)[k] = static_cast<stbi_uc *>(pixels)[i];
 		break;
-	case reshadefx::texture_format::r32f:
+	case reshadefx::effect::texture_format::r32f:
 		for (size_t i = 4, k = 1; i < static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(depth) * 4; i += 4, k += 1)
 			static_cast<float *>(pixels)[k] = static_cast<float *>(pixels)[i];
 		break;
-	case reshadefx::texture_format::rg8:
+	case reshadefx::effect::texture_format::rg8:
 		for (size_t i = 4, k = 2; i < static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(depth) * 4; i += 4, k += 2)
 			static_cast<stbi_uc *>(pixels)[k + 0] = static_cast<stbi_uc *>(pixels)[i + 0],
 			static_cast<stbi_uc *>(pixels)[k + 1] = static_cast<stbi_uc *>(pixels)[i + 1];
 		break;
-	case reshadefx::texture_format::rg32f:
+	case reshadefx::effect::texture_format::rg32f:
 		for (size_t i = 4, k = 2; i < static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(depth) * 4; i += 4, k += 2)
 			static_cast<float *>(pixels)[k + 0] = static_cast<float *>(pixels)[i + 0],
 			static_cast<float *>(pixels)[k + 1] = static_cast<float *>(pixels)[i + 1];
 		break;
-	case reshadefx::texture_format::rgba8:
-	case reshadefx::texture_format::rgba32f:
+	case reshadefx::effect::texture_format::rgba8:
+	case reshadefx::effect::texture_format::rgba32f:
 		break;
 	default:
 		log::message(log::level::error, "Texture upload is not supported for format %d of texture '%s'!", static_cast<int>(tex.format), tex.unique_name.c_str());
@@ -3221,15 +3202,15 @@ bool reshade::runtime::create_texture(texture &tex, bool is_off_render_thread)
 
 	switch (tex.type)
 	{
-	case reshadefx::texture_type::texture_1d:
+	case reshadefx::effect::texture_type::texture_1d:
 		type = api::resource_type::texture_1d;
 		view_type = api::resource_view_type::texture_1d;
 		break;
-	case reshadefx::texture_type::texture_2d:
+	case reshadefx::effect::texture_type::texture_2d:
 		type = api::resource_type::texture_2d;
 		view_type = api::resource_view_type::texture_2d;
 		break;
-	case reshadefx::texture_type::texture_3d:
+	case reshadefx::effect::texture_type::texture_3d:
 		type = api::resource_type::texture_3d;
 		view_type = api::resource_view_type::texture_3d;
 		break;
@@ -3241,60 +3222,60 @@ bool reshade::runtime::create_texture(texture &tex, bool is_off_render_thread)
 
 	switch (tex.format)
 	{
-	case reshadefx::texture_format::r8:
+	case reshadefx::effect::texture_format::r8:
 		format = api::format::r8_unorm;
 		break;
-	case reshadefx::texture_format::r16:
+	case reshadefx::effect::texture_format::r16:
 		format = api::format::r16_unorm;
 		break;
-	case reshadefx::texture_format::r16f:
+	case reshadefx::effect::texture_format::r16f:
 		format = api::format::r16_float;
 		break;
-	case reshadefx::texture_format::r32i:
+	case reshadefx::effect::texture_format::r32i:
 		format = api::format::r32_sint;
 		break;
-	case reshadefx::texture_format::r32u:
+	case reshadefx::effect::texture_format::r32u:
 		format = api::format::r32_uint;
 		break;
-	case reshadefx::texture_format::r32f:
+	case reshadefx::effect::texture_format::r32f:
 		format = api::format::r32_float;
 		break;
-	case reshadefx::texture_format::rg8:
+	case reshadefx::effect::texture_format::rg8:
 		format = api::format::r8g8_unorm;
 		break;
-	case reshadefx::texture_format::rg16:
+	case reshadefx::effect::texture_format::rg16:
 		format = api::format::r16g16_unorm;
 		break;
-	case reshadefx::texture_format::rg16f:
+	case reshadefx::effect::texture_format::rg16f:
 		format = api::format::r16g16_float;
 		break;
-	case reshadefx::texture_format::rg32f:
+	case reshadefx::effect::texture_format::rg32f:
 		format = api::format::r32g32_float;
 		break;
-	case reshadefx::texture_format::rgba8:
+	case reshadefx::effect::texture_format::rgba8:
 		format = api::format::r8g8b8a8_typeless;
 		view_format = api::format::r8g8b8a8_unorm;
 		view_format_srgb = api::format::r8g8b8a8_unorm_srgb;
 		break;
-	case reshadefx::texture_format::rgba16:
+	case reshadefx::effect::texture_format::rgba16:
 		format = api::format::r16g16b16a16_unorm;
 		break;
-	case reshadefx::texture_format::rgba16f:
+	case reshadefx::effect::texture_format::rgba16f:
 		format = api::format::r16g16b16a16_float;
 		break;
-	case reshadefx::texture_format::rgba32i:
+	case reshadefx::effect::texture_format::rgba32i:
 		format = api::format::r32g32b32a32_sint;
 		break;
-	case reshadefx::texture_format::rgba32u:
+	case reshadefx::effect::texture_format::rgba32u:
 		format = api::format::r32g32b32a32_uint;
 		break;
-	case reshadefx::texture_format::rgba32f:
+	case reshadefx::effect::texture_format::rgba32f:
 		format = api::format::r32g32b32a32_float;
 		break;
-	case reshadefx::texture_format::rgb10a2:
+	case reshadefx::effect::texture_format::rgb10a2:
 		format = api::format::r10g10b10a2_unorm;
 		break;
-	case reshadefx::texture_format::rg11b10f:
+	case reshadefx::effect::texture_format::rg11b10f:
 		format = api::format::r11g11b10_float;
 		break;
 	}
@@ -3326,7 +3307,7 @@ bool reshade::runtime::create_texture(texture &tex, bool is_off_render_thread)
 	{
 		zero_data.resize(static_cast<size_t>(tex.width) * static_cast<size_t>(tex.height) * static_cast<size_t>(tex.depth) * 16);
 		initial_data.resize(tex.levels);
-		for (uint32_t level = 0, width = tex.width, height = tex.height; level < tex.levels; ++level, width /= 2, height /= 2)
+		for (uint32_t level = 0, width = tex.width, height = tex.height; level < tex.levels; ++level, width = std::max(width / 2, 1u), height = std::max(height / 2, 1u))
 		{
 			initial_data[level].data = zero_data.data();
 			initial_data[level].row_pitch = width * 16;
@@ -3429,7 +3410,7 @@ void reshade::runtime::clear_texture(texture &tex)
 		std::vector<uint8_t> zero_data(static_cast<size_t>(tex.width) * static_cast<size_t>(tex.height) * static_cast<size_t>(tex.depth) * 16);
 
 		cmd_list->barrier(tex.resource, api::resource_usage::undefined, api::resource_usage::copy_dest);
-		for (uint32_t level = 0, width = tex.width, height = tex.height; level < tex.levels; ++level, width /= 2, height /= 2)
+		for (uint32_t level = 0, width = tex.width, height = tex.height; level < tex.levels; ++level, width = std::max(width / 2, 1u), height = std::max(height / 2, 1u))
 			cmd_list->update_texture_region({ zero_data.data(), width * 16, width * 16 * height }, tex.resource, level);
 		cmd_list->barrier(tex.resource, api::resource_usage::copy_dest, api::resource_usage::shader_resource);
 	}
@@ -3647,17 +3628,16 @@ void reshade::runtime::destroy_effects()
 	assert(_techniques.empty() && _technique_sorting.empty());
 }
 
-auto reshade::runtime::add_effect_permutation(uint32_t width, uint32_t height, api::format color_format, api::format stencil_format, api::color_space color_space) -> size_t
+auto reshade::runtime::add_effect_permutation(uint32_t width, uint32_t height, api::format color_format, api::color_space color_space) -> size_t
 {
-	assert(width != 0 && height != 0);
-	assert(color_format != api::format::unknown && stencil_format != api::format::unknown);
+	assert(width != 0 && height != 0 && color_format != api::format::unknown);
 
 	// Handle sRGB and non-sRGB format variants as the same permutation (and use non-sRGB as color format, so that "BUFFER_COLOR_FORMAT" matches 'reshadefx::texture_format' values)
 	color_format = api::format_to_default_typed(color_format, 0);
 
 	if (const auto it = std::find_if(_effect_permutations.begin(), _effect_permutations.end(),
-			[width, height, color_space, color_format, stencil_format](const effect_permutation &permutation) {
-				return permutation.width == width && permutation.height == height && permutation.color_space == color_space && permutation.color_format == color_format && permutation.stencil_format == stencil_format;
+			[width, height, color_space, color_format](const effect_permutation &permutation) {
+				return permutation.width == width && permutation.height == height && permutation.color_space == color_space && permutation.color_format == color_format;
 			});
 		it != _effect_permutations.end())
 		return std::distance(_effect_permutations.begin(), it);
@@ -3685,24 +3665,22 @@ auto reshade::runtime::add_effect_permutation(uint32_t width, uint32_t height, a
 		goto exit_failure;
 	}
 
-	if (stencil_format != api::format::unknown &&
+	if (_stencil_format != api::format::unknown &&
 		_device->create_resource(
-			api::resource_desc(width, height, 1, 1, stencil_format, 1, api::memory_heap::default_, api::resource_usage::depth_stencil),
+			api::resource_desc(width, height, 1, 1, _stencil_format, 1, api::memory_heap::default_, api::resource_usage::depth_stencil),
 			nullptr, api::resource_usage::depth_stencil_write, &permutation.stencil_tex))
 	{
-		permutation.stencil_format = stencil_format;
-
 		_device->set_resource_name(permutation.stencil_tex, "ReShade effect stencil");
 
-		if (!_device->create_resource_view(permutation.stencil_tex, api::resource_usage::depth_stencil, api::resource_view_desc(stencil_format), &permutation.stencil_dsv))
+		if (!_device->create_resource_view(permutation.stencil_tex, api::resource_usage::depth_stencil, api::resource_view_desc(_stencil_format), &permutation.stencil_dsv))
 		{
-			log::message(log::level::error, "Failed to create effect stencil resource view (format = %u)!", static_cast<uint32_t>(stencil_format));
+			log::message(log::level::error, "Failed to create effect stencil resource view (format = %u)!", static_cast<uint32_t>(_stencil_format));
 			goto exit_failure;
 		}
 	}
 	else
 	{
-		log::message(log::level::error, "Failed to create effect stencil resource (width = %u, height = %u, format = %u)!", width, height, static_cast<uint32_t>(stencil_format));
+		log::message(log::level::error, "Failed to create effect stencil resource (width = %u, height = %u, format = %u)!", width, height, static_cast<uint32_t>(_stencil_format));
 
 		// Ignore this error, since most effects can still be rendered without stencil
 	}
@@ -3823,10 +3801,8 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 
 	// Lock input so it cannot be modified by other threads while we are reading it here
 	std::unique_lock<std::recursive_mutex> input_lock;
-	if (_input != nullptr
-		&& !_is_in_present_call
-		)
-		input_lock = _input->lock();
+	if (!_is_in_present_call)
+		input_lock = lock_input();
 
 	// Update special uniform variables
 	for (effect &effect : _effects)
@@ -3905,7 +3881,6 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 				}
 				break;
 			case special_uniform::key:
-				if (_input != nullptr)
 				{
 					const int keycode = variable.annotation_as_int("keycode");
 					if (keycode <= 7 || keycode >= 256)
@@ -3916,25 +3891,22 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 					{
 						bool current_value = false;
 						get_uniform_value(variable, &current_value);
-						if (_input->is_key_pressed(keycode))
+						if (is_key_pressed(keycode))
 							set_uniform_value(variable, !current_value);
 					}
 					else if (mode == "press")
-						set_uniform_value(variable, _input->is_key_pressed(keycode));
+						set_uniform_value(variable, is_key_pressed(keycode));
 					else
-						set_uniform_value(variable, _input->is_key_down(keycode));
+						set_uniform_value(variable, is_key_down(keycode));
 				}
 				break;
 			case special_uniform::mouse_point:
-				if (_input != nullptr)
-					set_uniform_value(variable, _input->mouse_position_x(), _input->mouse_position_y());
+				set_uniform_value(variable, _mouse_position[0], _mouse_position[1]);
 				break;
 			case special_uniform::mouse_delta:
-				if (_input != nullptr)
-					set_uniform_value(variable, _input->mouse_movement_delta_x(), _input->mouse_movement_delta_y());
+				set_uniform_value(variable, static_cast<int>(_mouse_position[0] - _last_mouse_position[0]), static_cast<int>(_mouse_position[1] - _last_mouse_position[1]));
 				break;
 			case special_uniform::mouse_button:
-				if (_input != nullptr)
 				{
 					const int keycode = variable.annotation_as_int("keycode");
 					if (keycode < 0 || keycode >= 5)
@@ -3945,17 +3917,16 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 					{
 						bool current_value = false;
 						get_uniform_value(variable, &current_value);
-						if (_input->is_mouse_button_pressed(keycode))
+						if (is_mouse_button_pressed(keycode))
 							set_uniform_value(variable, !current_value);
 					}
 					else if (mode == "press")
-						set_uniform_value(variable, _input->is_mouse_button_pressed(keycode));
+						set_uniform_value(variable, is_mouse_button_pressed(keycode));
 					else
-						set_uniform_value(variable, _input->is_mouse_button_down(keycode));
+						set_uniform_value(variable, is_mouse_button_down(keycode));
 				}
 				break;
 			case special_uniform::mouse_wheel:
-				if (_input != nullptr)
 				{
 					const float min = variable.annotation_as_float("min");
 					const float max = variable.annotation_as_float("max");
@@ -3965,7 +3936,7 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 
 					float value[2] = { 0, 0 };
 					get_uniform_value(variable, value, 2);
-					value[1] = _input->mouse_wheel_delta();
+					value[1] = _mouse_wheel_delta;
 					value[0] = value[0] + value[1] * step;
 					if (min != max)
 					{
@@ -4021,7 +3992,7 @@ void reshade::runtime::render_effects(api::command_list *cmd_list, api::resource
 
 		// Ensure dimensions and format of the effect color resource matches that of the input back buffer resource (so that the copy to the effect color resource succeeds)
 		// Changing dimensions or format can cause effects to be reloaded, in which case need to wait for that to finish before rendering
-		permutation_index = add_effect_permutation(back_buffer_desc.texture.width, back_buffer_desc.texture.height, color_format, _effect_permutations[0].stencil_format, _target_color_space);
+		permutation_index = add_effect_permutation(back_buffer_desc.texture.width, back_buffer_desc.texture.height, color_format, _target_color_space);
 		if (permutation_index == std::numeric_limits<size_t>::max())
 			return;
 	}
@@ -4238,7 +4209,7 @@ void reshade::runtime::render_technique(technique &tech, api::command_list *cmd_
 				cmd_list->push_constants(api::shader_stage::vertex, permutation.layout, 0, 255 * 4, 4, texel_size);
 
 				// Set SEMANTIC_PIXEL_SIZE constants (see effect_codegen_hlsl.cpp)
-				for (const reshadefx::texture &tex : permutation.module.textures)
+				for (const reshadefx::effect::texture &tex : permutation.module.textures)
 				{
 					if (tex.semantic.empty())
 						continue;
@@ -4611,9 +4582,7 @@ void reshade::runtime::save_screenshot()
 		_last_screenshot_file = screenshot_path;
 		_screenshots_saving++;
 
-		_worker_threads.emplace_back([this, is_hdr, is_float, is_hlg, wants_hdr_file, wants_sdr_file, hdr_path, sdr_path, pixels = std::move(pixels)]() mutable {
-				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-
+		auto save_screenshot_to_file = [this, is_hdr, is_float, is_hlg, wants_hdr_file, wants_sdr_file, hdr_path, sdr_path, pixels = std::move(pixels)]() mutable {
 			// Remove alpha channel
 			constexpr int comp = 3;
 			if (!is_hdr)
@@ -4740,9 +4709,6 @@ void reshade::runtime::save_screenshot()
 				}
 			}
 
-			if (is_primary_saved)
-				invoke_addon_event<addon_event::reshade_screenshot>(this, (wants_hdr_file ? hdr_path : sdr_path).u8string().c_str());
-
 			if (!is_everything_saved)
 			{
 				_last_screenshot_time = std::chrono::high_resolution_clock::now();
@@ -4750,6 +4716,15 @@ void reshade::runtime::save_screenshot()
 			}
 
 			_screenshots_saving--;
+
+			return is_primary_saved;
+		};
+
+		// The event runs on the worker thread: its listeners use no device or effect runtime functionality
+		_worker_threads.emplace_back([this, screenshot_path, save_screenshot_to_file = std::move(save_screenshot_to_file)]() mutable {
+			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+			if (save_screenshot_to_file())
+				invoke_addon_event<addon_event::reshade_screenshot>(this, screenshot_path.u8string().c_str());
 		});
 	}
 }

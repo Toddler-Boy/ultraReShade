@@ -69,7 +69,7 @@ static bool is_system_dll_name(const std::filesystem::path &file)
 	return GetFileAttributesW((get_system_path() / file.filename()).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID lpReserved)
 {
 	switch (fdwReason)
 	{
@@ -254,8 +254,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 		// Hooks were already uninstalled now, so after returning from any existing 'GetMessage' hook call, application will call the real one next and things continue to work
 		if (g_exit_event != nullptr)
 		{
-			SetEvent(g_exit_event);
-			Sleep(1000);
+			// When the process is terminating, all other threads were already stopped
+			if (lpReserved == nullptr)
+			{
+				SetEvent(g_exit_event);
+				Sleep(1000);
+			}
+
 			CloseHandle(g_exit_event);
 		}
 

@@ -36,7 +36,7 @@ namespace reshade
 	/// <summary>
 	/// The main ReShade post-processing effect runtime.
 	/// </summary>
-	class __declspec(uuid("77FF8202-5BEC-42AD-8CE0-397F3E84EAA6")) runtime final : public api::effect_runtime
+	class runtime final : public api::effect_runtime
 	{
 	public:
 		runtime(api::swapchain *swapchain, api::command_queue *graphics_queue);
@@ -82,17 +82,40 @@ namespace reshade
 
 		bool is_key_down(uint32_t keycode) const final;
 		bool is_key_pressed(uint32_t keycode) const final;
+		bool is_key_pressed(uint32_t keycode, bool ctrl, bool shift, bool alt) const;
+		bool is_key_pressed(const unsigned int key[4]) const { return is_key_pressed(key[0], key[1] != 0, key[2] != 0, key[3] != 0); }
 		bool is_key_released(uint32_t keycode) const final;
-		bool is_mouse_button_down(uint32_t button) const final;
-		bool is_mouse_button_pressed(uint32_t button) const final;
-		bool is_mouse_button_released(uint32_t button) const final;
+		bool is_key_repeated(uint32_t keycode) const;
 
 		uint32_t last_key_pressed() const final;
 		uint32_t last_key_released() const final;
 
+		bool is_mouse_button_down(uint32_t button) const final;
+		bool is_mouse_button_pressed(uint32_t button) const final;
+		bool is_mouse_button_released(uint32_t button) const final;
+
 		void get_mouse_cursor_position(uint32_t *out_x, uint32_t *out_y, int16_t *out_wheel_delta) const final;
 
+		void set_key_down(uint32_t keycode, unsigned int time);
+		void set_key_up(uint32_t keycode, unsigned int time);
+		void add_text_input(wchar_t c);
+
+		void set_mouse_button_down(uint32_t button);
+		void set_mouse_button_up(uint32_t button);
+
+		void set_mouse_cursor_position(uint32_t x, uint32_t y);
+		void add_mouse_wheel_delta(int16_t delta);
+
+		bool is_blocking_mouse_input() const { return _block_mouse; }
+		bool is_blocking_keyboard_input() const { return _block_keyboard; }
+		bool is_blocking_mouse_cursor_warping() const { return _block_cursor_warping; }
+
 		void block_input_next_frame() final;
+
+		uint64_t get_frame_count() const { return _frame_count; }
+		const uint8_t *get_key_states() const { return _keys; }
+
+		std::unique_lock<std::recursive_mutex> lock_input() { return std::unique_lock<std::recursive_mutex>(_input_mutex); }
 
 		void enumerate_uniform_variables(const char *effect_name, void(*callback)(effect_runtime *runtime, api::effect_uniform_variable variable, void *user_data), void *user_data) final;
 
@@ -185,6 +208,12 @@ namespace reshade
 		friend struct ultra::HostAccess;
 		friend struct ultra::ShadersAccess;
 
+		void next_input_frame();
+
+		void block_mouse_input(bool enable);
+		void block_keyboard_input(bool enable);
+		void block_mouse_cursor_warping(bool enable);
+
 		// Before effects load: the home's files into '_effect_settings' and the saved preprocessor definitions
 		void read_effect_settings();
 		// The values, states and order of the effects, once they are loaded
@@ -232,7 +261,7 @@ namespace reshade
 		void reload_effects();
 		void destroy_effects();
 
-		auto add_effect_permutation(uint32_t width, uint32_t height, api::format color_format, api::format stencil_format, api::color_space color_space) -> size_t;
+		auto add_effect_permutation(uint32_t width, uint32_t height, api::format color_format, api::color_space color_space) -> size_t;
 
 		void update_effects();
 		void render_technique(technique &technique, api::command_list *cmd_list, api::resource back_buffer_resource, api::resource_view back_buffer_rtv, api::resource_view back_buffer_rtv_srgb, size_t permutation_index);
@@ -291,9 +320,18 @@ namespace reshade
 
 		bool _ignore_shortcuts = false;
 		bool _force_shortcut_modifiers = true;
-		bool _primary_input_handler = false;
-		std::shared_ptr<class input> _input;
-		std::shared_ptr<class input_gamepad> _input_gamepad;
+		std::recursive_mutex _input_mutex;
+		bool _block_mouse = false;
+		bool _block_keyboard = false;
+		bool _block_cursor_warping = false;
+		uint8_t _keys[256] = {};
+		uint8_t _last_keys[256] = {};
+		unsigned int _keys_time[256] = {};
+		short _mouse_wheel_delta = 0;
+		unsigned int _mouse_position[2] = {};
+		unsigned int _last_mouse_position[2] = {};
+		unsigned int _max_mouse_position[2] = {};
+		std::wstring _text_input;
 
 		bool _effects_enabled = true;
 		bool _effects_rendered_this_frame = false;
@@ -353,11 +391,11 @@ namespace reshade
 			api::format color_format = api::format::unknown;
 			api::resource color_tex = {};
 			api::resource_view color_srv[2] = {};
-			api::format stencil_format = api::format::unknown;
 			api::resource stencil_tex = {};
 			api::resource_view stencil_dsv = {};
 		};
 		std::vector<effect_permutation> _effect_permutations;
+		api::format _stencil_format = api::format::unknown;
 
 		api::resource _empty_tex = {};
 		api::resource_view _empty_srv = {};
@@ -367,7 +405,6 @@ namespace reshade
 		std::unordered_map<std::string, std::pair<api::resource_view, api::resource_view>> _texture_semantic_bindings;
 		api::pipeline _copy_pipeline = {};
 		api::pipeline_layout _copy_pipeline_layout = {};
-		api::sampler  _copy_sampler_state = {};
 
 		api::resource _back_buffer_resolved = {};
 		api::resource_view _back_buffer_resolved_srv = {};
@@ -403,6 +440,7 @@ namespace reshade
 		#pragma endregion
 
 #if RESHADE_GUI
+
 		void init_gui();
 		void deinit_gui();
 		void build_font_atlas();

@@ -1251,7 +1251,7 @@ namespace reshade
 		/// <item><description>ID3D12GraphicsCommandList::DispatchRays</description></item>
 		/// <item><description>vkCmdTraceRaysKHR</description></item>
 		/// </list>
-		/// <para>Callback function signature: <c>bool (api::command_list *cmd_list, api::resource raygen, uint64_t raygen_offset, uint64_t raygen_size, api::resource miss, uint64_t miss_offset, uint64_t miss_size, uint64_t miss_stride, api::resource hit_group, uint64_t hit_group_offset, uint64_t hit_group_size, uint64_t hit_group_stride, api::resource callable, uint64_t callable_offset, uint64_t callable_size, uint64_t callable_stride, uint32_t width, uint32_t height, uint32_t depth)</c></para>
+		/// <para>Callback function signature: <c>bool (api::command_list *cmd_list, uint64_t raygen_gpu_address, uint64_t raygen_size, uint64_t miss_gpu_address, uint64_t miss_size, uint64_t miss_stride, uint64_t hit_group_gpu_address, uint64_t hit_group_size, uint64_t hit_group_stride, uint64_t callable_gpu_address, uint64_t callable_size, uint64_t callable_stride, uint32_t width, uint32_t height, uint32_t depth)</c></para>
 		/// </summary>
 		/// <remarks>
 		/// To prevent this command from being executed, return <see langword="true"/>, otherwise return <see langword="false"/>.
@@ -1619,15 +1619,29 @@ namespace reshade
 		/// <list type="bullet">
 		/// <item><description>IDirect3DDevice9::EndScene</description></item>
 		/// <item><description>ID3D10Device::Flush</description></item>
+		/// <item><description>ID3D11DeviceContext::ExecuteCommandList</description></item>
 		/// <item><description>ID3D11DeviceContext::Flush</description></item>
 		/// <item><description>ID3D11DeviceContext3::Flush1</description></item>
 		/// <item><description>ID3D12CommandQueue::ExecuteCommandLists</description></item>
 		/// <item><description>glFlush</description></item>
 		/// <item><description>vkQueueSubmit</description></item>
+		/// <item><description>vkQueueSubmit2</description></item>
 		/// </list>
 		/// <para>Callback function signature: <c>void (api::command_queue *queue, api::command_list *cmd_list)</c></para>
 		/// </summary>
 		execute_command_list,
+		/// <summary>
+		/// Called after a command list was successfully submitted to a command queue, from:
+		/// <list type="bullet">
+		/// <item><description>IDirect3DDevice9::EndScene</description></item>
+		/// <item><description>ID3D11DeviceContext::ExecuteCommandList</description></item>
+		/// <item><description>ID3D12CommandQueue::ExecuteCommandLists</description></item>
+		/// <item><description>vkQueueSubmit</description></item>
+		/// <item><description>vkQueueSubmit2</description></item>
+		/// </list>
+		/// <para>Callback function signature: <c>void (api::command_queue *queue, api::command_list *cmd_list)</c></para>
+		/// </summary>
+		finish_execute_command_list = 101,
 
 		/// <summary>
 		/// Called when a secondary command list is executed on a primary command list, before:
@@ -1642,7 +1656,7 @@ namespace reshade
 		/// </list>
 		/// <para>Callback function signature: <c>void (api::command_list *cmd_list, api::command_list *secondary_cmd_list)</c></para>
 		/// </summary>
-		execute_secondary_command_list,
+		execute_secondary_command_list = 73,
 
 		/// <summary>
 		/// Called before:
@@ -1819,7 +1833,7 @@ namespace reshade
 		/// recorded: written through Map, UpdateSubresource or a copy, or the persistently mapped memory of an upload
 		/// buffer. <paramref name="buffer"/> is zero for push constants. Costs nothing while no callback is registered.
 		/// </remarks>
-		ultra_constant_buffer = 101,
+		ultra_constant_buffer = 102,
 
 		/// <summary>
 		/// ultraReShade: called when a render target, depth-stencil or unordered access texture, or a swap chain back
@@ -1834,7 +1848,7 @@ namespace reshade
 		/// created the new resource first and destroyed the old one shortly after; then this is called on that destruction.
 		/// When several destroyed resources share a role, they are taken in the order they were first created.
 		/// </remarks>
-		ultra_resource_recreated = 102,
+		ultra_resource_recreated = 103,
 
 		/// <summary>
 		/// ultraReShade: called at a present, on the presenting thread, when a file this add-on watches changed (see
@@ -1846,7 +1860,7 @@ namespace reshade
 		/// the old one) or a build writing in pieces is one modified. <paramref name="old_path"/> is the name before a
 		/// rename between two watched names, else null. Only the add-on that watches the path gets the call.
 		/// </remarks>
-		ultra_file_changed = 103,
+		ultra_file_changed = 104,
 
 		/// <summary>
 		/// ultraReShade: called after ID3D11DeviceContext::Map of a buffer, right after
@@ -1856,14 +1870,14 @@ namespace reshade
 		/// <remarks>
 		/// A deferred context's draws read a buffer as that context last wrote it, so a write belongs to its context.
 		/// </remarks>
-		ultra_map_buffer_region_command = 104,
+		ultra_map_buffer_region_command = 105,
 
 		/// <summary>
 		/// ultraReShade: called before ID3D11DeviceContext::Unmap of a buffer, right after
 		/// <see cref="addon_event::unmap_buffer_region"/>, with the device context that unmaps it.
 		/// <para>Callback function signature: <c>void (api::command_list *cmd_list, api::resource resource)</c></para>
 		/// </summary>
-		ultra_unmap_buffer_region_command = 105,
+		ultra_unmap_buffer_region_command = 106,
 
 		/// <summary>
 		/// ultraReShade: called at every present on the game's finished picture, before the effects (also in a frame they do
@@ -1874,7 +1888,7 @@ namespace reshade
 		/// The resource behind <paramref name="rtv"/> is in the <see cref="api::resource_usage::render_target"/> state and must be
 		/// left in it. The application's state is put back after the overlay, as around the effects.
 		/// </remarks>
-		ultra_begin_present = 106,
+		ultra_begin_present = 107,
 
 		/// <summary>
 		/// ultraReShade: called once when the process is about to end in order: ExitProcess (also through the C runtime's
@@ -1888,7 +1902,7 @@ namespace reshade
 		/// TerminateProcess there is none). All handlers together get 5 seconds; then the process ends without them.
 		/// A crash (an exit status with error severity) gets no call.
 		/// </remarks>
-		ultra_process_exit = 107,
+		ultra_process_exit = 108,
 		max = 109 // Last value used internally by ReShade to determine number of events in this enum
 	};
 
@@ -2000,7 +2014,7 @@ namespace reshade
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::draw_indexed, bool, api::command_list *cmd_list, uint32_t index_count, uint32_t instance_count, uint32_t first_index, int32_t vertex_offset, uint32_t first_instance);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::dispatch, bool, api::command_list *cmd_list, uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::dispatch_mesh, bool, api::command_list *cmd_list, uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z);
-	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::dispatch_rays, bool, api::command_list *cmd_list, api::resource raygen, uint64_t raygen_offset, uint64_t raygen_size, api::resource miss, uint64_t miss_offset, uint64_t miss_size, uint64_t miss_stride, api::resource hit_group, uint64_t hit_group_offset, uint64_t hit_group_size, uint64_t hit_group_stride, api::resource callable, uint64_t callable_offset, uint64_t callable_size, uint64_t callable_stride, uint32_t width, uint32_t height, uint32_t depth);
+	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::dispatch_rays, bool, api::command_list *cmd_list, uint64_t raygen_gpu_address, uint64_t raygen_size, uint64_t miss_gpu_address, uint64_t miss_size, uint64_t miss_stride, uint64_t hit_group_gpu_address, uint64_t hit_group_size, uint64_t hit_group_stride, uint64_t callable_gpu_address, uint64_t callable_size, uint64_t callable_stride, uint32_t width, uint32_t height, uint32_t depth);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::draw_or_dispatch_indirect, bool, api::command_list *cmd_list, api::indirect_command type, api::resource buffer, uint64_t offset, uint32_t draw_count, uint32_t stride);
 
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::copy_resource, bool, api::command_list *cmd_list, api::resource source, api::resource dest);
@@ -2032,6 +2046,7 @@ namespace reshade
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::close_command_list, void, api::command_list *cmd_list);
 
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::execute_command_list, void, api::command_queue *queue, api::command_list *cmd_list);
+	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::finish_execute_command_list, void, api::command_queue *queue, api::command_list *cmd_list);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::execute_secondary_command_list, void, api::command_list *cmd_list, api::command_list *secondary_cmd_list);
 
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::present, void, api::command_queue *queue, api::swapchain *swapchain, const api::rect *source_rect, const api::rect *dest_rect, uint32_t dirty_rect_count, const api::rect *dirty_rects);

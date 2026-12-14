@@ -75,7 +75,8 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain1(IDXGIAdapter *pAdapter,
 		pAdapter, DriverType, Software, Flags, HardwareLevel, SDKVersion, pSwapChainDesc, ppSwapChain, ppDevice);
 
 	com_ptr<DXGIAdapter> adapter_proxy;
-	if (pAdapter && SUCCEEDED(pAdapter->QueryInterface(&adapter_proxy)))
+	if (pAdapter &&
+		SUCCEEDED(pAdapter->QueryInterface(&adapter_proxy)))
 		pAdapter = adapter_proxy->_orig;
 
 #ifndef NDEBUG
@@ -114,7 +115,7 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain1(IDXGIAdapter *pAdapter,
 		return hr;
 	}
 
-	auto device = *ppDevice;
+	ID3D10Device1 *&device = *ppDevice;
 	// Query for the DXGI device since we need to reference it in the proxy device
 	com_ptr<IDXGIDevice1> dxgi_device;
 	hr = device->QueryInterface(&dxgi_device);
@@ -133,8 +134,8 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain1(IDXGIAdapter *pAdapter,
 		// Only create proxy factory when not using vtable hooking for 'IDXGIFactory::CreateSwapChain'
 		if (!reshade::hooks::is_hooked(reshade::hooks::vtable_from_instance(factory.get()) + 10))
 		{
-			factory = com_ptr<IDXGIFactory>(new DXGIFactory(factory.release()), true);
-			adapter = com_ptr<IDXGIAdapter>(new DXGIAdapter(factory.get(), adapter.release()), true);
+			factory = com_ptr<IDXGIFactory>(DXGIFactory::wrap(factory.release()), true);
+			adapter = com_ptr<IDXGIAdapter>(DXGIAdapter::wrap(factory.get(), adapter.release()), true);
 		}
 	}
 	else
@@ -153,8 +154,10 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain1(IDXGIAdapter *pAdapter,
 	}
 	else
 	{
+		device_proxy = D3D10Device::wrap(adapter.get(), dxgi_device.get(), device);
+
 		// Change device to proxy for swap chain creation below
-		device = device_proxy = new D3D10Device(adapter.get(), dxgi_device.get(), device);
+		device = device_proxy;
 	}
 
 	// Swap chain creation is piped through the 'IDXGIFactory::CreateSwapChain' function hook
@@ -181,14 +184,13 @@ extern "C" HRESULT WINAPI D3D10CreateDeviceAndSwapChain1(IDXGIAdapter *pAdapter,
 				static_cast<ID3D10Device *>(device_proxy), device_proxy->_orig,
 				static_cast<IDXGIDevice1 *>(device_proxy), static_cast<DXGIDevice *>(device_proxy)->_orig);
 #endif
-			*ppDevice = device_proxy;
 		}
 	}
 	else
 	{
-		*ppDevice = nullptr;
 		// Swap chain creation failed, so do clean up
 		device->Release();
+		device = nullptr;
 	}
 
 	return hr;

@@ -17,7 +17,7 @@
 
 #include "dll_log.hpp"
 #include "runtime.hpp"
-#include "runtime_internal.hpp"
+#include "runtime_effect.hpp"
 #include "ultra_addon_reload.hpp"
 #include "ultra_effect_reload.hpp"
 #include "ultra_file_watch.hpp"
