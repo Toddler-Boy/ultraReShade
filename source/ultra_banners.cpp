@@ -32,7 +32,7 @@ extern std::filesystem::path g_target_executable_path;
 
 // The banners ultraGame made for the games, in the cartridge label's shape, for the effects that print them: this game's bound to the
 // semantic ULTRAGAME_COVER, with UltraGame_CoverReady and UltraGame_CoverCrop set in ultraCRT.fx, and those of the games played last
-// before it (the desk's cartridges) to ULTRAGAME_DESK1..3, with UltraGame_DeskReady. Read once, on a thread of their own, only when
+// before it (the desk's cartridges) to ULTRAGAME_DESK1..2, with UltraGame_DeskReady. Read once, on a thread of their own, only when
 // ultraCRT.fx is loaded
 namespace
 {
@@ -43,9 +43,9 @@ namespace
 	constexpr const char*	effectFile = "ultraCRT.fx";
 
 	// The game's own label first, then the desk's cartridges
-	constexpr size_t		deskCartridges = 3;
+	constexpr size_t		deskCartridges = 2;
 	constexpr size_t		slots = 1 + deskCartridges;
-	constexpr std::array<const char*, slots>	semantics { "ULTRAGAME_COVER", "ULTRAGAME_DESK1", "ULTRAGAME_DESK2", "ULTRAGAME_DESK3" };
+	constexpr std::array<const char*, slots>	semantics { "ULTRAGAME_COVER", "ULTRAGAME_DESK1", "ULTRAGAME_DESK2" };
 
 	// The part of the picture shown, u0, v0, width, height: the whole image, which has the label's shape
 	constexpr std::array<float, 4>	crop { 0.0f, 0.0f, 1.0f, 1.0f };
