@@ -27,6 +27,7 @@
 #include <glad/vulkan.h>
 
 extern HMODULE g_module_handle;
+extern bool g_test_offscreen_swapchain;
 extern std::filesystem::path g_reshade_dll_path;
 extern std::filesystem::path g_reshade_base_path;
 extern std::filesystem::path g_target_executable_path;
@@ -223,6 +224,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 		api = *options.api;
 
 	const bool validation = strstr(lpCmdLine, "-validation") != nullptr;
+	g_test_offscreen_swapchain = strstr(lpCmdLine, "-offscreen") != nullptr;
 	const bool vsync = strstr(lpCmdLine, "-vsync") != nullptr;
 	const bool multisample = strstr(lpCmdLine, "-multisample") != nullptr;
 

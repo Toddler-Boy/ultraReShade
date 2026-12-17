@@ -14,9 +14,13 @@
 #include "com_utils.hpp"
 #include "hook_manager.hpp"
 #include "addon_manager.hpp"
+#include "ultra_offscreen_swapchain.hpp"
 
 // Needs to be set whenever a DXGI call can end up in 'CDXGISwapChain::EnsureChildDeviceInternal', to avoid hooking internal D3D device creation
 extern thread_local bool g_in_dxgi_runtime;
+
+// The test application's -offscreen: every swap chain it creates is an offscreen one
+bool g_test_offscreen_swapchain = false;
 
 static auto floating_point_to_rational(float value) -> DXGI_RATIONAL
 {
@@ -32,7 +36,7 @@ static auto rational_to_floating_point(DXGI_RATIONAL value) -> float
 	return value.Denominator != 0 ? static_cast<float>(value.Numerator) / static_cast<float>(value.Denominator) : 0.0f;
 }
 
-bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &internal_desc, UINT &sync_interval)
+bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &internal_desc, UINT &sync_interval, bool *offscreen)
 {
 	reshade::api::swapchain_desc desc = {};
 	desc.back_buffer.type = reshade::api::resource_type::texture_2d;
@@ -70,7 +74,11 @@ bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &i
 	desc.fullscreen_state = internal_desc.Windowed == FALSE;
 	desc.fullscreen_refresh_rate = rational_to_floating_point(internal_desc.BufferDesc.RefreshRate);
 
-	if (reshade::invoke_addon_event<reshade::addon_event::create_swapchain>(api, desc, internal_desc.OutputWindow))
+	const bool modified = reshade::invoke_addon_event<reshade::addon_event::create_swapchain>(api, desc, internal_desc.OutputWindow);
+	if (offscreen != nullptr)
+		*offscreen = (modified && desc.offscreen) || (g_test_offscreen_swapchain && (api == reshade::api::device_api::d3d11 || api == reshade::api::device_api::d3d12));
+
+	if (modified)
 	{
 		internal_desc.BufferDesc.Width = desc.back_buffer.texture.width;
 		internal_desc.BufferDesc.Height = desc.back_buffer.texture.height;
@@ -111,7 +119,7 @@ bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &i
 
 	return false;
 }
-bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &internal_desc, UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc, HWND window)
+bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &internal_desc, UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc, HWND window, bool *offscreen)
 {
 	reshade::api::swapchain_desc desc = {};
 	desc.back_buffer.type = reshade::api::resource_type::texture_2d;
@@ -153,7 +161,11 @@ bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &
 		desc.fullscreen_refresh_rate = rational_to_floating_point(fullscreen_desc->RefreshRate);
 	}
 
-	if (reshade::invoke_addon_event<reshade::addon_event::create_swapchain>(api, desc, window))
+	const bool modified = reshade::invoke_addon_event<reshade::addon_event::create_swapchain>(api, desc, window);
+	if (offscreen != nullptr)
+		*offscreen = (modified && desc.offscreen) || (g_test_offscreen_swapchain && (api == reshade::api::device_api::d3d11 || api == reshade::api::device_api::d3d12));
+
+	if (modified)
 	{
 		internal_desc.Width = desc.back_buffer.texture.width;
 		internal_desc.Height = desc.back_buffer.texture.height;
@@ -223,7 +235,7 @@ static std::string format_to_string(DXGI_FORMAT format)
 	}
 }
 
-static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &desc, [[maybe_unused]] UINT &sync_interval)
+static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &desc, [[maybe_unused]] UINT &sync_interval, bool *offscreen = nullptr)
 {
 	reshade::log::message(reshade::log::level::info, "> Dumping swap chain description:");
 	reshade::log::message(reshade::log::level::info, "  +-----------------------------------------+-----------------------------------------+");
@@ -245,9 +257,9 @@ static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device
 	reshade::log::message(reshade::log::level::info, "  | Flags                                   |"                               " %-#39x |", desc.Flags);
 	reshade::log::message(reshade::log::level::info, "  +-----------------------------------------+-----------------------------------------+");
 
-	return modify_swapchain_desc(api, desc, sync_interval);
+	return modify_swapchain_desc(api, desc, sync_interval, offscreen);
 }
-static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &desc, [[maybe_unused]] UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc = nullptr, [[maybe_unused]] HWND window = nullptr)
+static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &desc, [[maybe_unused]] UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc = nullptr, [[maybe_unused]] HWND window = nullptr, bool *offscreen = nullptr)
 {
 	reshade::log::message(reshade::log::level::info, "> Dumping swap chain description:");
 	reshade::log::message(reshade::log::level::info, "  +-----------------------------------------+-----------------------------------------+");
@@ -279,7 +291,7 @@ static bool dump_and_modify_swapchain_desc([[maybe_unused]] reshade::api::device
 	reshade::log::message(reshade::log::level::info, "  | Flags                                   |"                               " %-#39x |", desc.Flags);
 	reshade::log::message(reshade::log::level::info, "  +-----------------------------------------+-----------------------------------------+");
 
-	return modify_swapchain_desc(api, desc, sync_interval, fullscreen_desc, window);
+	return modify_swapchain_desc(api, desc, sync_interval, fullscreen_desc, window, offscreen);
 }
 
 reshade::api::device_api get_device_proxy_d3dx(IUnknown *&device, com_ptr<IUnknown> &device_proxy)
@@ -336,6 +348,23 @@ reshade::api::device_api get_device_proxy_d3dx(IUnknown *&device, com_ptr<IUnkno
 
 	// Did not find a proxy device
 	return static_cast<reshade::api::device_api>(0);
+}
+
+// The offscreen swap chain an add-on asked for; null (logged) when this device or description cannot have one
+static IDXGISwapChain4 *create_offscreen_swapchain(IDXGIFactory *factory, reshade::api::device_api direct3d_version, IUnknown *device, HWND window, const DXGI_SWAP_CHAIN_DESC1 &desc)
+{
+	com_ptr<ID3D12CommandQueue> queue_d3d12;
+	if (direct3d_version == reshade::api::device_api::d3d12 && SUCCEEDED(device->QueryInterface(&queue_d3d12)))
+		return reshade::ultra::createOffscreenSwapChain(factory, queue_d3d12.get(), window, desc);
+
+	com_ptr<ID3D11Device> device_d3d11;
+	if (direct3d_version != reshade::api::device_api::d3d11 || FAILED(device->QueryInterface(&device_d3d11)))
+	{
+		reshade::log::message(reshade::log::level::error, "Offscreen swap chain: asked for on a device that is neither Direct3D 11 nor a Direct3D 12 command queue.");
+		return nullptr;
+	}
+
+	return reshade::ultra::createOffscreenSwapChain(factory, device_d3d11.get(), window, desc);
 }
 
 template <typename T>
@@ -419,11 +448,31 @@ HRESULT STDMETHODCALLTYPE IDXGIFactory_CreateSwapChain_Impl(IDXGIFactory *pFacto
 
 	DXGI_SWAP_CHAIN_DESC desc = *pDesc;
 	UINT sync_interval = UINT_MAX;
-	const bool modified = dump_and_modify_swapchain_desc(direct3d_version, desc, sync_interval);
+	bool offscreen = false;
+	const bool modified = dump_and_modify_swapchain_desc(direct3d_version, desc, sync_interval, &offscreen);
 
-	g_in_dxgi_runtime = true;
-	const HRESULT hr = trampoline(pFactory, pDevice, &desc, ppSwapChain);
-	g_in_dxgi_runtime = false;
+	*ppSwapChain = nullptr;
+	if (offscreen)
+	{
+		DXGI_SWAP_CHAIN_DESC1 desc1 = {};
+		desc1.Width = desc.BufferDesc.Width;
+		desc1.Height = desc.BufferDesc.Height;
+		desc1.Format = desc.BufferDesc.Format;
+		desc1.SampleDesc = desc.SampleDesc;
+		desc1.BufferUsage = desc.BufferUsage;
+		desc1.BufferCount = desc.BufferCount;
+		desc1.SwapEffect = desc.SwapEffect;
+		desc1.Flags = desc.Flags;
+		*ppSwapChain = create_offscreen_swapchain(pFactory, direct3d_version, pDevice, desc.OutputWindow, desc1);
+	}
+
+	HRESULT hr = S_OK;
+	if (*ppSwapChain == nullptr)
+	{
+		g_in_dxgi_runtime = true;
+		hr = trampoline(pFactory, pDevice, &desc, ppSwapChain);
+		g_in_dxgi_runtime = false;
+	}
 	if (FAILED(hr))
 	{
 		reshade::log::message(reshade::log::level::warning, "IDXGIFactory::CreateSwapChain failed with error code %s.", reshade::log::hr_to_string(hr).c_str());
@@ -465,15 +514,22 @@ HRESULT STDMETHODCALLTYPE IDXGIFactory2_CreateSwapChainForHwnd_Impl(IDXGIFactory
 		fullscreen_desc = *pFullscreenDesc;
 	else
 		fullscreen_desc.Windowed = TRUE;
-	const bool modified = dump_and_modify_swapchain_desc(direct3d_version, desc, sync_interval, &fullscreen_desc, hWnd);
+	bool offscreen = false;
+	const bool modified = dump_and_modify_swapchain_desc(direct3d_version, desc, sync_interval, &fullscreen_desc, hWnd, &offscreen);
 
 	// Space Engineers 2 does not set any usage flags, change default to at least include render target output support
 	if (0 == desc.BufferUsage && direct3d_version == reshade::api::device_api::d3d12)
 		desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 
-	g_in_dxgi_runtime = true;
-	const HRESULT hr = trampoline(pFactory, pDevice, hWnd, &desc, &fullscreen_desc, pRestrictToOutput, ppSwapChain);
-	g_in_dxgi_runtime = false;
+	*ppSwapChain = offscreen ? create_offscreen_swapchain(pFactory, direct3d_version, pDevice, hWnd, desc) : nullptr;
+
+	HRESULT hr = S_OK;
+	if (*ppSwapChain == nullptr)
+	{
+		g_in_dxgi_runtime = true;
+		hr = trampoline(pFactory, pDevice, hWnd, &desc, &fullscreen_desc, pRestrictToOutput, ppSwapChain);
+		g_in_dxgi_runtime = false;
+	}
 	if (FAILED(hr))
 	{
 		reshade::log::message(reshade::log::level::warning, "IDXGIFactory2::CreateSwapChainForHwnd failed with error code %s.", reshade::log::hr_to_string(hr).c_str());

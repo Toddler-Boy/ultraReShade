@@ -1363,6 +1363,12 @@ namespace reshade::api
 		/// Color space used for presentation.
 		/// </summary>
 		color_space color_space = color_space::unknown;
+
+		/// <summary>
+		/// Set by an add-on to get a swap chain with no window surface behind it: its back buffer is a shared texture and a present shows nothing.
+		/// <para>Direct3D 11 and 12 only (Direct3D 12: every back buffer index is the one texture), and only when the swap chain is created (ignored on a resize).</para>
+		/// </summary>
+		bool offscreen = false;
 	};
 
 	/// <summary>

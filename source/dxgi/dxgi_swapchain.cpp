@@ -19,8 +19,8 @@
 #include "addon_manager.hpp"
 #include "runtime_manager.hpp"
 
-extern bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &desc, UINT &sync_interval);
-extern bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &desc, UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc, HWND window);
+extern bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC &desc, UINT &sync_interval, bool *offscreen = nullptr);
+extern bool modify_swapchain_desc(reshade::api::device_api api, DXGI_SWAP_CHAIN_DESC1 &desc, UINT &sync_interval, DXGI_SWAP_CHAIN_FULLSCREEN_DESC *fullscreen_desc, HWND window, bool *offscreen = nullptr);
 
 extern reshade::api::device_api get_device_proxy_d3dx(IUnknown *&device, com_ptr<IUnknown> &device_proxy);
 
