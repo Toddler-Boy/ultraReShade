@@ -326,6 +326,8 @@ set(RESHADE_SOURCE
   source/ultra_ui_shaders.hpp
   source/ultra_ui_slider.cpp
   source/ultra_ui_subheading.cpp
+  source/ultra_ui_surface.cpp
+  source/ultra_ui_surface.hpp
   source/ultra_ui_table.cpp
   source/ultra_ui_text_field.cpp
   source/ultra_ui_texture.cpp

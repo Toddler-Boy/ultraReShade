@@ -18,6 +18,7 @@
 #include "ultra_ui_font.hpp"
 #include "ultra_ui_image.hpp"
 #include "ultra_ui_layout.hpp"
+#include "ultra_ui_surface.hpp"
 #include "ultra_ui_texture.hpp"
 #include "ultra_ui_theme.hpp"
 #include "ultra_ui_widgets.hpp"
@@ -346,7 +347,9 @@ namespace
 		&labelAt, &labelWidthOf, &toggleOf, &headingOf, &collapseArrowOf, &subheadingAt, &sliderOf, &valueEditOf, &colorPickerOf, &textFieldOf,
 		&resetButtonOf, &choiceOf, &dropdownOf, &buttonOf, &buttonWidthOf, &flashOf, &tooltipOf, &headerOf, &headerTitleHeightOf, &pageDrawOf, &isMouseOverOf, &isTypingOf, &specLayoutOf, &statusTextOf,
 		&subsectionOf,
-		&tunedSizeUnit
+		&tunedSizeUnit,
+		&surface::add, &surface::remove,
+		&surface::fillRoundRect, &surface::ring, &surface::polyline
 	};
 
 	void onPresent ( reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*, const reshade::api::rect*, uint32_t, const reshade::api::rect* )

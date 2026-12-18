@@ -15,6 +15,7 @@
 #include "ultra_ui_font.hpp"
 #include "ultra_ui_layout.hpp"
 #include "ultra_ui_shaders.hpp"
+#include "ultra_ui_surface.hpp"
 #include "ultra_ui_window.hpp"
 #include <cmath> // std::abs
 #include <cstdlib> // std::strtol
@@ -140,6 +141,7 @@ void reshade::runtime::draw_gui()
 
 	if (!show_message_window && !_show_overlay
 		&& !ultra::wantsSplashFrame(_ultra_splash, is_loading())
+		&& !::ultra::ui::surface::isAnyWanted(this)
 		)
 	{
 		block_mouse_input(_block_input_next_frame);
@@ -306,6 +308,9 @@ void reshade::runtime::draw_gui()
 		_imgui_context->NavInputSource = ImGuiInputSource_Mouse;
 
 	ultra::drawSplash(_ultra_splash, { _device, ImGui::GetBackgroundDrawList(), imgui_io.DisplaySize.x, imgui_io.DisplaySize.y, imgui_io.DeltaTime, _effects.size(), _reload_remaining_effects.load(), is_loading(), _show_overlay });
+
+	// The add-ons' surfaces, under the overlay
+	::ultra::ui::surface::drawAll(this, imgui_io.DisplaySize.x, imgui_io.DisplaySize.y);
 
 	if (_show_overlay)
 		draw_overlay_window();

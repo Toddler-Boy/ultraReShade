@@ -331,6 +331,18 @@ typedef struct ReShadeWidgetTable
 
 	// What a tuned size's number counts (RESHADE_UI_UNIT_*), for the control that tunes it
 	uint32_t	( *tunedSizeUnit ) ( uint32_t index );
+
+	// Surfaces: an add-on's drawing over the game at every frame it wants one, the overlay open or closed, behind the overlay and
+	// taking no input. draw: in screen pixels, on a window over the whole screen, with the text, image and shape calls. One per id;
+	// surfaceRemove returns once no draw of it runs. isWanted and draw: the presenting thread
+	void		( *surfaceAdd ) ( const char* id, void* context, uint32_t ( *isWanted ) ( void* context, void* runtime ), void ( *draw ) ( void* context, void* runtime, float width, float height ) );
+	void		( *surfaceRemove ) ( const char* id );
+
+	// Shapes on the window being drawn, colors as color () gives them. ring: from and to in turns clockwise from the top, round ends;
+	// polyline: count points as x, y pairs
+	void		( *fillRoundRect ) ( float x0, float y0, float x1, float y1, float radius, uint32_t color );
+	void		( *ring ) ( float x, float y, float radius, float width, float from, float to, uint32_t color );
+	void		( *polyline ) ( const float* xy, uint32_t count, float width, uint32_t color );
 } ReShadeWidgetTable;
 
 // What the layout is made of: the sizes of the three structs a page is made of
