@@ -26,11 +26,20 @@ namespace
 		void*		context;
 		IsWanted	isWanted;
 		Draw		draw;
+		float		brightness = 0.0f;
+	};
+
+	// The draw lists this frame's surfaces drew into, each with its surface's white
+	struct Drawn
+	{
+		const void*	drawList;
+		float		brightness;
 	};
 
 	// Held while surfaces are asked and drawn, so a remove waits for the draw of what it removes
 	std::recursive_mutex	lock;
 	std::vector<Surface>	surfaces;
+	std::vector<Drawn>		drawn;		// the presenting thread's
 
 	constexpr float	turn = 6.2831853f;
 }
@@ -43,6 +52,23 @@ namespace
 		std::scoped_lock	held ( lock );
 		std::erase_if ( surfaces, [ id ] ( const Surface& s ) { return s.id == id; } );
 		surfaces.push_back ( { id, context, isWanted, draw } );
+	}
+
+	void setBrightness ( const char* id, float nits )
+	{
+		if ( id == nullptr )
+			return;
+
+		std::scoped_lock	held ( lock );
+		for ( auto& s : surfaces )
+			if ( s.id == id )
+				s.brightness = std::max ( nits, 0.0f );
+	}
+
+	float brightnessOf ( const void* drawList )
+	{
+		const auto	it = std::ranges::find ( drawn, drawList, &Drawn::drawList );
+		return it != drawn.end () ? it->brightness : 0.0f;
 	}
 
 	void remove ( const char* id )
@@ -60,24 +86,31 @@ namespace
 		return std::ranges::any_of ( surfaces, [ runtime ] ( const Surface& s ) { return s.isWanted ( s.context, runtime ) != 0; } );
 	}
 
+	// Each wanted surface on a window of its own, so its draw list takes its white
 	void drawAll ( reshade::api::effect_runtime* runtime, float width, float height )
 	{
 		std::scoped_lock	held ( lock );
-		if ( std::ranges::none_of ( surfaces, [ runtime ] ( const Surface& s ) { return s.isWanted ( s.context, runtime ) != 0; } ) )
-			return;
+		drawn.clear ();
 
 		constexpr ImGuiWindowFlags	flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings
 										  | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
-		ImGui::SetNextWindowPos ( ImVec2 ( 0.0f, 0.0f ) );
-		ImGui::SetNextWindowSize ( ImVec2 ( width, height ) );
-		ImGui::PushStyleVar ( ImGuiStyleVar_WindowPadding, ImVec2 ( 0.0f, 0.0f ) );
-		ImGui::PushStyleVar ( ImGuiStyleVar_WindowBorderSize, 0.0f );
-		if ( ImGui::Begin ( "##ultraSurfaces", nullptr, flags ) )
-			for ( const auto& s : surfaces )
-				if ( s.isWanted ( s.context, runtime ) != 0 )
-					s.draw ( s.context, runtime, width, height );
-		ImGui::End ();
-		ImGui::PopStyleVar ( 2 );
+		for ( const auto& s : surfaces )
+		{
+			if ( s.isWanted ( s.context, runtime ) == 0 )
+				continue;
+
+			ImGui::SetNextWindowPos ( ImVec2 ( 0.0f, 0.0f ) );
+			ImGui::SetNextWindowSize ( ImVec2 ( width, height ) );
+			ImGui::PushStyleVar ( ImGuiStyleVar_WindowPadding, ImVec2 ( 0.0f, 0.0f ) );
+			ImGui::PushStyleVar ( ImGuiStyleVar_WindowBorderSize, 0.0f );
+			if ( ImGui::Begin ( ( "##surface." + s.id ).c_str (), nullptr, flags ) )
+			{
+				s.draw ( s.context, runtime, width, height );
+				drawn.push_back ( { ImGui::GetWindowDrawList (), s.brightness } );
+			}
+			ImGui::End ();
+			ImGui::PopStyleVar ( 2 );
+		}
 	}
 
 	void fillRoundRect ( float x0, float y0, float x1, float y1, float radius, uint32_t color )

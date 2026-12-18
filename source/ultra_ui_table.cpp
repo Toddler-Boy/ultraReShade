@@ -349,7 +349,8 @@ namespace
 		&subsectionOf,
 		&tunedSizeUnit,
 		&surface::add, &surface::remove,
-		&surface::fillRoundRect, &surface::ring, &surface::polyline
+		&surface::fillRoundRect, &surface::ring, &surface::polyline,
+		&surface::setBrightness
 	};
 
 	void onPresent ( reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*, const reshade::api::rect*, uint32_t, const reshade::api::rect* )

@@ -343,6 +343,9 @@ typedef struct ReShadeWidgetTable
 	void		( *fillRoundRect ) ( float x0, float y0, float x1, float y1, float radius, uint32_t color );
 	void		( *ring ) ( float x, float y, float radius, float width, float from, float to, uint32_t color );
 	void		( *polyline ) ( const float* xy, uint32_t count, float width, uint32_t color );
+
+	// A surface's white on an HDR display in nits, 0 for the overlay's own (203 nits); any thread
+	void		( *surfaceBrightness ) ( const char* id, float nits );
 } ReShadeWidgetTable;
 
 // What the layout is made of: the sizes of the three structs a page is made of

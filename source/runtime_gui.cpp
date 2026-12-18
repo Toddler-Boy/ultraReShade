@@ -712,7 +712,7 @@ void reshade::runtime::render_imgui_draw_data(api::command_list *cmd_list, ImDra
 	int overwrite_color_space = 0;
 	global_config().get("STYLE", "HdrOverlayOverwriteColorSpaceTo", overwrite_color_space);
 
-	const struct {
+	struct {
 		float ortho_projection[16];
 		api::color_space color_space;
 		float hdr_overlay_brightness;
@@ -738,6 +738,14 @@ void reshade::runtime::render_imgui_draw_data(api::command_list *cmd_list, ImDra
 	for (int n = 0; n < draw_data->CmdLists.Size; ++n)
 	{
 		const ImDrawList *const draw_list = draw_data->CmdLists[n];
+
+		// An add-on's surface draws in its own white, the rest of the overlay in the overlay's
+		if (const float own = ::ultra::ui::surface::brightnessOf(draw_list), white = own > 0.0f ? own : hdr_overlay_brightness;
+			white != push_constants.hdr_overlay_brightness && _renderer_id != 0x9000)
+		{
+			push_constants.hdr_overlay_brightness = white;
+			cmd_list->push_constants(api::shader_stage::vertex | api::shader_stage::pixel, _imgui_pipeline_layout, has_combined_sampler_and_view ? 1 : 2, 0, sizeof(push_constants) / 4, &push_constants);
+		}
 
 		for (const ImDrawCmd &cmd : draw_list->CmdBuffer)
 		{
