@@ -444,6 +444,50 @@ namespace ultra::ui
 			return y - row.y;
 		}
 
+		// The plot's height. Its frame, the marks' lines and texts in the muted color, the curve in the accent; dimmed as a disabled row
+		float curveRow ( const ReShadeUiCurve& curve, ImVec2 row, float width )
+		{
+			const auto	size = theme::px ( theme::text::little );
+			const auto	rowH = theme::px ( theme::heights::row );
+			const auto	height = rowH * float ( RESHADE_UI_CURVE_ROWS );
+			const auto	alpha = ImGui::GetStyle ().Alpha;
+			const auto	muted = draw::color ( theme::shade ( theme::shades::muted ), alpha );
+			const auto	edge = draw::color ( theme::shade ( theme::shades::edge ), alpha );
+			auto*		dl = ImGui::GetWindowDrawList ();
+
+			// The y marks' texts take the left, the x marks' a line under the plot
+			auto	left = 0.0f;
+			for ( uint32_t i = 0; i < curve.yMarkCount; ++i )
+				left = std::max ( left, font::width ( font::Face::regular, size, curve.yMarkTexts[ i ] ) );
+			const ImVec2	min ( row.x + left + theme::px ( theme::spacing::xs ), row.y );
+			const ImVec2	max ( row.x + width - theme::px ( theme::spacing::xl ), row.y + height - rowH );
+			const auto		at = [ & ] ( float x, float y ) { return ImVec2 ( min.x + x * ( max.x - min.x ), max.y - y * ( max.y - min.y ) ); };
+
+			dl->AddRect ( min, max, edge );
+			for ( uint32_t i = 0; i < curve.yMarkCount; ++i )
+			{
+				const auto	p = at ( 0.0f, curve.yMarks[ i ] );
+				dl->AddLine ( p, ImVec2 ( max.x, p.y ), edge );
+				font::draw ( dl, ImVec2 ( row.x, p.y - font::lineHeight ( font::Face::regular, size ) * 0.5f ), font::Face::regular, size, muted, curve.yMarkTexts[ i ] );
+			}
+			for ( uint32_t i = 0; i < curve.xMarkCount; ++i )
+			{
+				const auto	p = at ( curve.xMarks[ i ], 0.0f );
+				dl->AddLine ( ImVec2 ( p.x, min.y ), p, edge );
+				const auto	w = font::width ( font::Face::regular, size, curve.xMarkTexts[ i ] );
+				font::draw ( dl, ImVec2 ( std::clamp ( p.x - w * 0.5f, min.x, max.x - w ), font::centeredTop ( font::Face::regular, size, max.y, rowH ) ), font::Face::regular, size,
+							 muted, curve.xMarkTexts[ i ] );
+			}
+
+			std::vector<ImVec2>	points ( curve.count );
+			for ( uint32_t i = 0; i < curve.count; ++i )
+				points[ i ] = at ( curve.xy[ 2 * i ], curve.xy[ 2 * i + 1 ] );
+			dl->PushClipRect ( min, max, true );
+			dl->AddPolyline ( points.data (), int ( points.size () ), draw::color ( theme::colors::accent, alpha ), theme::px ( 2.0f ) );
+			dl->PopClipRect ();
+			return height;
+		}
+
 		// Below 0 unless a reporting job runs
 		[[ nodiscard ]] float progressOf ( const ReShadeUiItem& item )
 		{
@@ -592,8 +636,10 @@ namespace ultra::ui
 				const auto&	item = *items[ i ];
 				auto		next = i + 1;
 				const auto*	line = item.kind == RESHADE_UI_ITEM_TEXT && item.line != nullptr ? item.line ( item.context, frame ) : nullptr;
+				ReShadeUiCurve	curve {};
+				const auto	isCurve = item.kind == RESHADE_UI_ITEM_CURVE && item.curve != nullptr && item.curve ( item.context, frame, &curve ) != 0;
 
-				if ( ! shown ( item, frame ) || ( item.kind == RESHADE_UI_ITEM_TEXT && ( line == nullptr || *line == 0 ) )
+				if ( ! shown ( item, frame ) || ( item.kind == RESHADE_UI_ITEM_TEXT && ( line == nullptr || *line == 0 ) ) || ( item.kind == RESHADE_UI_ITEM_CURVE && ! isCurve )
 					 || ( item.kind == RESHADE_UI_ITEM_SUBHEADING && ! groupShown ( items, i, frame ) ) )
 				{
 					i = next;
@@ -644,6 +690,7 @@ namespace ultra::ui
 						break;
 					case RESHADE_UI_ITEM_TOGGLE:	toggleRow ( item, tip, at, frame );	break;
 					case RESHADE_UI_ITEM_TEXT:		height = textRow ( item, line, at, width - indent, frame );	break;
+					case RESHADE_UI_ITEM_CURVE:		height = curveRow ( curve, at, width - indent );	break;
 					case RESHADE_UI_ITEM_NUMBER:	label ( at, labelFor ( item, frame ), tip, applies );	numberRow ( item, row, c, frame );	break;
 					case RESHADE_UI_ITEM_SUBHEADING:	subheading ( at, labelFor ( item, frame ) );	break;
 					case RESHADE_UI_ITEM_FIELD:		label ( at, labelFor ( item, frame ), tip, applies );	fieldRow ( item, row, c );	break;

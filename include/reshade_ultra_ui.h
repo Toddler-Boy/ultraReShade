@@ -134,8 +134,25 @@ typedef struct ReShadeUiPlacedLine
 enum
 {
 	RESHADE_UI_ITEM_SLIDER, RESHADE_UI_ITEM_TOGGLE, RESHADE_UI_ITEM_OPTIONS, RESHADE_UI_ITEM_BUTTON, RESHADE_UI_ITEM_TEXT,
-	RESHADE_UI_ITEM_SUBHEADING, RESHADE_UI_ITEM_FIELD, RESHADE_UI_ITEM_REPEAT, RESHADE_UI_ITEM_COLOR, RESHADE_UI_ITEM_NUMBER, RESHADE_UI_ITEM_SECTION
+	RESHADE_UI_ITEM_SUBHEADING, RESHADE_UI_ITEM_FIELD, RESHADE_UI_ITEM_REPEAT, RESHADE_UI_ITEM_COLOR, RESHADE_UI_ITEM_NUMBER, RESHADE_UI_ITEM_SECTION,
+	RESHADE_UI_ITEM_CURVE
 };
+
+// A curve row's plot, the page's width and curveRows rows tall: count points as x, y pairs from 0 to 1 across it (y up), marks as thin
+// lines across it with their texts beside them (x's under the plot, y's at its left end). Pointers stay valid until the next call
+#define RESHADE_UI_CURVE_ROWS	8u
+
+typedef struct ReShadeUiCurve
+{
+	const float*		xy;
+	uint32_t			count;
+	const float*		xMarks;
+	const char* const*	xMarkTexts;
+	uint32_t			xMarkCount;
+	const float*		yMarks;
+	const char* const*	yMarkTexts;
+	uint32_t			yMarkCount;
+} ReShadeUiCurve;
 
 // ROW: options as a choice row whatever their names. SET_APART: a row gap more above it, unless a heading is right above it. PRIMARY: a
 // button's look. HAS_JOB: a button's action runs on a thread of the add-on's, who tells isBusy, progress and takeFinished. HAS_TONE: a text
@@ -204,6 +221,7 @@ typedef struct ReShadeUiItem
 	const char*			( *valueText ) ( void* context, void* frame, float value );	// a slider's or number's value as shown, instead of format's own text; null: format's
 	uint32_t			( *choiceMarked ) ( void* context, void* frame, float* value );	// a choice row's: 1 and the value of the option the chosen one stands for now, marked; null or 0: none
 	const char*			( *heldReason ) ( void* context, void* frame );			// a section's: null while it works; else it shows disabled and closed (no children drawn), this text, if any, in the muted color beside its title
+	uint32_t			( *curve ) ( void* context, void* frame, ReShadeUiCurve* out );	// a curve row's plot now; 0 hides the row
 } ReShadeUiItem;
 
 // A section: its switch (if bound) turns all its items on and off, the rest of the heading row collapses it; off, or dimmed by its reason,
