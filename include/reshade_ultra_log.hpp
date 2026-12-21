@@ -22,7 +22,8 @@
 //
 // open names the maximum size of the file: when a process starts a run in a file over it, the file's oldest whole runs go
 // (on the writer thread, soon after open) until it fits. The run before stays whole whatever its size, the new run is
-// never touched. Whoever logs more names a larger size. A name is 1 to 64 letters, digits, '-' or '_', matched without
+// never touched. A run that reaches that size itself says so once and gets errors and warnings only, none of them beyond
+// twice the size. Whoever logs more names a larger size. A name is 1 to 64 letters, digits, '-' or '_', matched without
 // regard to case; a size is 64 KiB to 1 GiB; a process holds up to 64 logs. "reshade" is ultraReShade's own log.
 //
 // A log is opened again freely (an add-on that reloads, a module and its add-on): the same name gives the same handle, its

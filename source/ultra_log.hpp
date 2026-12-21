@@ -25,6 +25,7 @@
 //
 // Whoever opens a log names its maximum size. At the start, on the writer thread, a file over its size loses its oldest
 // whole runs until it fits; the run before this one stays whole whatever its size, and nothing of the new run is touched.
+// A run that reaches that size says so once and gets errors and warnings only, none of them beyond twice the size.
 //
 // One background thread per process writes every log's lines, so no thread that logs waits for the disk. One process
 // writes a file (others may read it). Every function may be called from any thread

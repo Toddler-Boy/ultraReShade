@@ -48,7 +48,7 @@ namespace
 
 		// Timed: a thread that ExitProcess ended may still hold one. Taken in this order when both are
 		std::timed_mutex			fileLock;			// file, writeOffset, startOffset, draining, hasWriteFailed
-		std::timed_mutex			pendingLock;		// pending, dropped
+		std::timed_mutex			pendingLock;		// pending, dropped, runBytes, isFull, isClosed
 		HANDLE						file = INVALID_HANDLE_VALUE;
 		uint64_t					writeOffset = 0;	// where the next write goes: the end of the file
 		uint64_t					startOffset = 0;	// the file's size when this run began
@@ -57,11 +57,21 @@ namespace
 
 		std::string					pending;
 		size_t						dropped = 0;		// lines that found no room since the last drain
+		uint64_t					runBytes = 0;		// of this run, the waiting ones too
+		bool						isFull = false;		// the run is over the size: errors and warnings only
+		bool						isClosed = false;	// over twice the size: forced lines only
 
 		std::atomic<bool>			hasFile = false;
 		std::atomic<bool>			hasPending = false;
 		std::atomic<bool>			isTrimPending = false;
 		std::atomic<bool>			isEnded = false;
+	};
+
+	enum class LineKind
+	{
+		forced,			// never dropped (header, end line, the log's own errors)
+		failure,		// an error or a warning
+		ordinary
 	};
 
 	struct Registry
@@ -237,9 +247,38 @@ namespace
 		return reinterpret_cast<HMODULE> ( &__ImageBase ) == GetModuleHandleW ( nullptr );
 	}
 
-	// Puts a line among the waiting ones; true when the writer should wake for a burst. forced: it is never dropped for
-	// the buffer being full (header, end line, the log's own errors)
-	[[ nodiscard ]] bool queue ( Log& l, const std::string& line, bool isForced, std::string_view filePrefix = {} )
+	void appendPending ( Log& l, const std::string& line )
+	{
+		const auto	before = l.pending.size ();
+		appendWithCrLf ( l.pending, line );
+		l.runBytes += l.pending.size () - before;
+	}
+
+	// Whether the run's size leaves room for the line; the first line it has none for is replaced by one saying so. Pending lock held
+	[[ nodiscard ]] bool hasRunRoom ( Log& l, LineKind kind, size_t size )
+	{
+		if ( kind == LineKind::forced )
+			return true;
+
+		const auto	isOrdinary = kind == LineKind::ordinary;
+		auto&		isOver = isOrdinary ? l.isFull : l.isClosed;
+
+		if ( isOver || l.isClosed )
+			return false;
+
+		if ( l.runBytes + size <= ( isOrdinary ? 1 : 2 ) * l.maxFileBytes )
+			return true;
+
+		isOver = true;
+		appendPending ( l, makeLine ( ultralog::Level::warning, formatted ( isOrdinary ? "This run reached the log's limit of %llu bytes: from here on it gets errors and warnings only."
+																						: "This run reached twice the log's limit of %llu bytes: from here on it gets no lines.",
+																			(unsigned long long) l.maxFileBytes ) ) );
+		l.hasPending = true;
+		return false;
+	}
+
+	// Puts a line among the waiting ones; true when the writer should wake for a burst
+	[[ nodiscard ]] bool queue ( Log& l, const std::string& line, LineKind kind, std::string_view filePrefix = {} )
 	{
 		std::unique_lock	lock ( l.pendingLock, lockTimeout );
 
@@ -247,15 +286,19 @@ namespace
 			return false;
 
 		const auto	size = sizeWithCrLf ( line ) + filePrefix.size ();
+
+		if ( ! hasRunRoom ( l, kind, size ) )
+			return false;
+
 		auto		shouldWake = false;
 
-		if ( ! isForced && l.pending.size () + size > pendingMax )
+		if ( kind != LineKind::forced && l.pending.size () + size > pendingMax )
 			++l.dropped;
 		else
 		{
 			shouldWake = l.pending.size () < wakeAt && l.pending.size () + size >= wakeAt;
 			l.pending.append ( filePrefix );
-			appendWithCrLf ( l.pending, line );
+			appendPending ( l, line );
 		}
 
 		l.hasPending = true;
@@ -295,7 +338,7 @@ namespace
 		const auto	error = GetLastError ();
 
 		if ( ! std::exchange ( l.hasWriteFailed, true ) )
-			(void) queue ( l, makeLine ( ultralog::Level::error, formatted ( "%s the log file failed with Windows error %lu.", what, error ) ), true );
+			(void) queue ( l, makeLine ( ultralog::Level::error, formatted ( "%s the log file failed with Windows error %lu.", what, error ) ), LineKind::forced );
 	}
 
 	// Where each run of the file's first size bytes begins. The first begins at 0 whatever the file starts with
@@ -365,7 +408,7 @@ namespace
 		l.writeOffset = to;
 		const auto	kept = size_t ( std::ranges::count_if ( runs, [cut] ( const uint64_t at ) { return at >= cut; } ) );
 		(void) queue ( l, makeLine ( ultralog::Level::info, formatted ( "The log's oldest runs went: %llu bytes off its start, %zu of %zu runs are left (limit %llu bytes).",
-																		  (unsigned long long) cut, kept, runs.size (), (unsigned long long) l.maxFileBytes ) ), true );
+																		  (unsigned long long) cut, kept, runs.size (), (unsigned long long) l.maxFileBytes ) ), LineKind::forced );
 	}
 
 	// mayTrim: the writer thread's, or the caller's when there is no writer thread
@@ -418,9 +461,9 @@ namespace
 		forEachLog ( [] ( Log& l ) { drain ( l, true ); } );
 	}
 
-	void append ( Log& l, const std::string& line, bool isForced, std::string_view filePrefix = {} )
+	void append ( Log& l, const std::string& line, LineKind kind )
 	{
-		const auto	shouldWake = queue ( l, line, isForced, filePrefix );
+		const auto	shouldWake = queue ( l, line, kind );
 		auto&		r = registry ();
 
 		if ( ! r.hasWriter )
@@ -511,7 +554,7 @@ namespace
 
 			if ( auto* const first = find ( 1 ); first != nullptr )
 				(void) queue ( *first, makeLine ( ultralog::Level::warning, formatted ( "An unhandled exception filter (%p) was set over the log's own, which it may still call.",
-																					   reinterpret_cast<void*> ( now ) ) ), true );
+																					   reinterpret_cast<void*> ( now ) ) ), LineKind::forced );
 		}
 	}
 
@@ -689,7 +732,7 @@ ultralog::Opened ultralog::open ( const std::filesystem::path& folder, std::stri
 		CloseHandle ( std::exchange ( l->file, INVALID_HANDLE_VALUE ) );
 	}
 
-	(void) queue ( *l, runHeader ( build ), true, l->startOffset != 0 ? "\r\n" : "" );
+	(void) queue ( *l, runHeader ( build ), LineKind::forced, l->startOffset != 0 ? "\r\n" : "" );
 
 	r.slots[ l->id - 1 ].store ( l, std::memory_order_release );
 	r.count.store ( l->id, std::memory_order_release );
@@ -697,7 +740,7 @@ ultralog::Opened ultralog::open ( const std::filesystem::path& folder, std::stri
 	installCrashHandlers ( r );
 
 	if ( ! startWriter ( r ) )
-		(void) queue ( *l, makeLine ( Level::error, formatted ( "Starting the log's writer thread failed with Windows error %lu: each line is written by the thread that logs it.", GetLastError () ) ), true );
+		(void) queue ( *l, makeLine ( Level::error, formatted ( "Starting the log's writer thread failed with Windows error %lu: each line is written by the thread that logs it.", GetLastError () ) ), LineKind::forced );
 
 	return { l->id, error ? OpenStatus::fileFailed : OpenStatus::opened, error };
 }
@@ -712,7 +755,7 @@ bool ultralog::isKnown ( Id log )
 void ultralog::write ( Id log, Level level, std::string_view message )
 {
 	if ( auto* const l = find ( log ); l != nullptr )
-		append ( *l, makeLine ( level, message ), false );
+		append ( *l, makeLine ( level, message ), level == Level::error || level == Level::warning ? LineKind::failure : LineKind::ordinary );
 }
 //-----------------------------------------------------------------------------
 
@@ -735,7 +778,7 @@ void ultralog::endRuns ()
 		forEachLog ( [] ( Log& l )
 		{
 			if ( l.hasFile && ! l.isEnded.exchange ( true ) )
-				(void) queue ( l, formatted ( "%s%s\n", runEndMarker.data (), timeText ().c_str () ), true );
+				(void) queue ( l, formatted ( "%s%s\n", runEndMarker.data (), timeText ().c_str () ), LineKind::forced );
 		} );
 
 	flushAll ();
