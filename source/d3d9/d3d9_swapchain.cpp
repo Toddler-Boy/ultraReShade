@@ -127,7 +127,7 @@ ULONG   STDMETHODCALLTYPE Direct3DSwapChain9::Release()
 	// Only release internal reference after the effect runtime has been destroyed, so any references it held are cleaned up at this point
 	const ULONG ref_orig = orig->Release();
 	if (ref_orig != 0) // Verify internal reference count
-		reshade::log::message(reshade::log::level::warning, "Reference count for IDirect3DSwapChain9%s object %p (%p) is inconsistent (%lu).", extended_interface ? "Ex" : "", this, orig, ref_orig);
+		reshade::log::message(reshade::log::level::info, "Reference count for IDirect3DSwapChain9%s object %p (%p) is inconsistent (%lu).", extended_interface ? "Ex" : "", this, orig, ref_orig);
 
 	operator delete(this, sizeof(Direct3DSwapChain9));
 

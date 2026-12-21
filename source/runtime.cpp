@@ -170,7 +170,7 @@ static bool find_file(const std::vector<std::filesystem::path> &search_paths, st
 		}
 		else
 		{
-			reshade::log::message(reshade::log::level::warning, "Failed to resolve search path '%s' with error code %d.", search_path.u8string().c_str(), ec.value());
+			reshade::log::message(ec.value() == ERROR_PATH_NOT_FOUND || ec.value() == ERROR_FILE_NOT_FOUND ? reshade::log::level::info : reshade::log::level::warning, "Failed to resolve search path '%s' with error code %d.", search_path.u8string().c_str(), ec.value());
 		}
 	}
 
@@ -202,7 +202,7 @@ static std::vector<std::filesystem::path> find_files(const std::vector<std::file
 		}
 		else
 		{
-			reshade::log::message(reshade::log::level::warning, "Failed to resolve search path '%s' with error code %d.", search_path.u8string().c_str(), ec.value());
+			reshade::log::message(ec.value() == ERROR_PATH_NOT_FOUND || ec.value() == ERROR_FILE_NOT_FOUND ? reshade::log::level::info : reshade::log::level::warning, "Failed to resolve search path '%s' with error code %d.", search_path.u8string().c_str(), ec.value());
 		}
 	}
 
@@ -320,9 +320,9 @@ reshade::runtime::runtime(api::swapchain *swapchain, api::command_queue *graphic
 
 	if (uint32_t driver_version = 0;
 		_device->get_property(api::device_properties::driver_version, &driver_version))
-		log::message(log::level::info, "Running on %s Driver %u.%u.", device_description, driver_version / 100, driver_version % 100);
+		log::message(log::level::always, "Running on %s Driver %u.%u.", device_description, driver_version / 100, driver_version % 100);
 	else
-		log::message(log::level::info, "Running on %s.", device_description);
+		log::message(log::level::always, "Running on %s.", device_description);
 
 	// Default shortcut PrtScrn
 	_screenshot_key_data[0] = 0x2C;

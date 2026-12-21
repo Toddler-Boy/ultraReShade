@@ -105,7 +105,7 @@ IDirectInputDevice8_GetDeviceData_Impl(10, W)
 		} \
 		else \
 		{ \
-			reshade::log::message(reshade::log::level::warning, "IDirectInput8" #encoding "::CreateDevice failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
+			reshade::log::message(reshade::log::level::info, "IDirectInput8" #encoding "::CreateDevice failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
 		} \
 		return hr; \
 	}

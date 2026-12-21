@@ -224,7 +224,7 @@ ULONG   STDMETHODCALLTYPE DXGISwapChain::Release()
 		// Only release internal reference after the effect runtime has been destroyed, so any references it held are cleaned up at this point
 		const ULONG ref_orig = orig->Release();
 		if (ref_orig != 0) // Verify internal reference count
-			reshade::log::message(reshade::log::level::warning, "Reference count for IDXGISwapChain%hu object %p (%p) is inconsistent (%lu).", interface_version, this, orig, ref_orig);
+			reshade::log::message(reshade::log::level::info, "Reference count for IDXGISwapChain%hu object %p (%p) is inconsistent (%lu).", interface_version, this, orig, ref_orig);
 	}
 
 	return 0;

@@ -12,8 +12,13 @@ void reshade::log::message(level level, const char *format, ...)
 {
 	if (static_cast<size_t>(level) == 0)
 		level = level::error;
-	if (static_cast<size_t>(level) > static_cast<size_t>(level::debug))
+	if (static_cast<size_t>(level) > static_cast<size_t>(level::always))
 		level = level::debug;
+
+	if (level == level::always)
+		level = level::info;
+	else if (level >= level::info && !reshade::ultra::isLogNoteWanted())
+		return;
 
 	std::string message_string(256, '\0');
 

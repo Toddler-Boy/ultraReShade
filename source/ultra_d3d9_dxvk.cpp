@@ -43,7 +43,7 @@ namespace
 			if ( loaded == nullptr )
 				reshade::log::message ( reshade::log::level::error, "DXVK's '%s' does not load (error code %lu): the game gets no Direct3D 9.", path.u8string ().c_str (), GetLastError () );
 			else
-				reshade::log::message ( reshade::log::level::info, "DirectX 9 runs on DXVK, '%s'.", path.u8string ().c_str () );
+				reshade::log::message ( reshade::log::level::always, "DirectX 9 runs on DXVK, '%s'.", path.u8string ().c_str () );
 
 			return loaded;
 		} ();

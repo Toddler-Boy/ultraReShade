@@ -288,7 +288,7 @@ static void install_delayed_hooks(const std::filesystem::path &loaded_path, bool
 	std::unique_lock<std::shared_mutex> lock(s_delayed_hook_paths_mutex, std::try_to_lock);
 	if (!lock.owns_lock())
 	{
-		reshade::log::message(reshade::log::level::warning, "Ignoring LoadLibrary('%s') call to avoid possible deadlock.", loaded_path.u8string().c_str());
+		reshade::log::message(reshade::log::level::info, "Ignoring LoadLibrary('%s') call to avoid possible deadlock.", loaded_path.u8string().c_str());
 		return;
 	}
 

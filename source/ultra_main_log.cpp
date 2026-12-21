@@ -27,6 +27,7 @@ namespace
 	constexpr uint64_t	mainLogMaxBytes = uint64_t ( 2 ) << 20;		// about 20 KB a run, so around 100 runs
 
 	std::atomic<ultralog::Id>	mainLogId = ultralog::none;
+	std::atomic<bool>			notesWanted = false;
 
 	// One handle tag keeps another API's numbers from passing for a log
 	constexpr uint64_t	handleTag = uint64_t ( 0x4C4F4721 ) << 32;
@@ -62,6 +63,11 @@ bool reshade::ultra::openMainLog ()
 {
 	const auto	opened = ultralog::open ( reshade::ultra::logsFolder (), mainLogName, mainLogMaxBytes, buildText () );
 	mainLogId = opened.id;
+#ifdef RESHADE_TEST_APPLICATION
+	notesWanted = true;
+#else
+	notesWanted = reshade::ultra::isDiagnosticsOn ();
+#endif
 
 	if ( opened.status == ultralog::OpenStatus::fileFailed )
 		log::message ( log::level::error, "Opening '%s' failed with Windows error %d: its lines are not written.", reshade::ultra::logPath ().u8string ().c_str (),
@@ -74,6 +80,12 @@ bool reshade::ultra::openMainLog ()
 ultralog::Id reshade::ultra::mainLog ()
 {
 	return mainLogId;
+}
+//-----------------------------------------------------------------------------
+
+bool reshade::ultra::isLogNoteWanted ()
+{
+	return notesWanted;
 }
 //-----------------------------------------------------------------------------
 

@@ -25,13 +25,17 @@ namespace reshade::log
 		/// </summary>
 		warning = 2,
 		/// <summary>
-		/// | INFO  | ...
+		/// | INFO  | ... A note for whoever works on it, written only with the game's development diagnostics on (as is debug)
 		/// </summary>
 		info = 3,
 		/// <summary>
 		/// | DEBUG | ...
 		/// </summary>
 		debug = 4,
+		/// <summary>
+		/// | INFO  | ... The few lines every run's log has: version, graphics card, how the process ended
+		/// </summary>
+		always = 5,
 	};
 
 	/// <summary>

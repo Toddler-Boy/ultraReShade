@@ -110,7 +110,7 @@ IDirectInputDevice_GetDeviceData_Impl(10, 7, W)
 		} \
 		else \
 		{ \
-			reshade::log::message(reshade::log::level::warning, "IDirectInput" #factory_interface_version #encoding "::CreateDevice failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
+			reshade::log::message(reshade::log::level::info, "IDirectInput" #factory_interface_version #encoding "::CreateDevice failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
 		} \
 		return hr; \
 	}
@@ -143,7 +143,7 @@ IDirectInputDevice_GetDeviceData_Impl(10, 7, W)
 		} \
 		else \
 		{ \
-			reshade::log::message(reshade::log::level::warning, "IDirectInput" #factory_interface_version #encoding "::CreateDeviceEx failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
+			reshade::log::message(reshade::log::level::info, "IDirectInput" #factory_interface_version #encoding "::CreateDeviceEx failed with error code %s.", reshade::log::hr_to_string(hr).c_str()); \
 		} \
 		return hr; \
 	}

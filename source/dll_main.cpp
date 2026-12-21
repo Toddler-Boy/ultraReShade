@@ -96,7 +96,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID lpReserved)
 			if (!GetEnvironmentVariableW(L"RESHADE_DISABLE_LOGGING", nullptr, 0))
 				(void)reshade::ultra::openMainLog();
 
-			reshade::log::message(reshade::log::level::info,
+			reshade::log::message(reshade::log::level::always,
 				"Initializing ultraReShade version '%s' "
 #ifndef _WIN64
 				"(32-bit) "

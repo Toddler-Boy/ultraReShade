@@ -203,6 +203,25 @@ bool reshade::ultra::isDevelopmentOn ()
 }
 //-----------------------------------------------------------------------------
 
+bool reshade::ultra::isDiagnosticsOn ()
+{
+	if ( ! isDevelopmentOn () )
+		return false;
+
+	for ( const auto* name : { L"addon-settings.json", L"addon-defaults.json" } )
+	{
+		json::error	error;
+		const auto	root = readJsonFile ( g_reshade_base_path / name, error );
+		auto		on = false;
+
+		if ( root != nullptr && ReShadeJsonGetBool ( ReShadeJsonFind ( ReShadeJsonFind ( root.get (), "development" ), "diagnosticsEnabled" ), &on ) )
+			return on;
+	}
+
+	return false;
+}
+//-----------------------------------------------------------------------------
+
 const std::filesystem::path& reshade::ultra::sourceFolder ()
 {
 	static const auto	folder = []

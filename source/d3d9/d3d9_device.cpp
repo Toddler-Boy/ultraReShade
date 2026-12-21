@@ -172,7 +172,7 @@ ULONG   STDMETHODCALLTYPE Direct3DDevice9::Release()
 
 	const ULONG ref_orig = orig->Release();
 	if (ref_orig != 0) // Verify internal reference count
-		reshade::log::message(reshade::log::level::warning, "Reference count for IDirect3DDevice9%s object %p (%p) is inconsistent (%lu).", extended_interface ? "Ex" : "", this, orig, ref_orig);
+		reshade::log::message(reshade::log::level::info, "Reference count for IDirect3DDevice9%s object %p (%p) is inconsistent (%lu).", extended_interface ? "Ex" : "", this, orig, ref_orig);
 	else
 		operator delete(this, sizeof(Direct3DDevice9));
 	return 0;
@@ -351,7 +351,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice9::GetRasterStatus(UINT iSwapChain, D3DR
 {
 	if (iSwapChain != 0)
 	{
-		reshade::log::message(reshade::log::level::info, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
+		reshade::log::message(reshade::log::level::warning, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
 		return D3DERR_INVALIDCALL;
 	}
 
@@ -365,7 +365,7 @@ void    STDMETHODCALLTYPE Direct3DDevice9::SetGammaRamp(UINT iSwapChain, DWORD F
 {
 	if (iSwapChain != 0)
 	{
-		reshade::log::message(reshade::log::level::info, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
+		reshade::log::message(reshade::log::level::warning, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
 		return;
 	}
 
@@ -375,7 +375,7 @@ void    STDMETHODCALLTYPE Direct3DDevice9::GetGammaRamp(UINT iSwapChain, D3DGAMM
 {
 	if (iSwapChain != 0)
 	{
-		reshade::log::message(reshade::log::level::info, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
+		reshade::log::message(reshade::log::level::warning, "Access to multi-head swap chain at index %u is unsupported.", iSwapChain);
 		return;
 	}
 

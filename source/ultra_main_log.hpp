@@ -20,6 +20,9 @@ namespace reshade::ultra
 
 	[[ nodiscard ]] ultralog::Id mainLog ();
 
+	// Whether notes (log::level::info and debug) are written: the game's development diagnostics, read as the log opens; the test application writes all
+	[[ nodiscard ]] bool isLogNoteWanted ();
+
 	// An add-on's name for its lines when it is not registered: its file name; empty for ReShade itself
 	[[ nodiscard ]] std::string logModuleName ( const void* module );
 }

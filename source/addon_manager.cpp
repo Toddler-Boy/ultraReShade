@@ -173,7 +173,7 @@ static unsigned long s_reference_count = 0;
 	if (std::any_of(exes.cbegin(), exes.cend(), [&exe](const std::string &name) { return _wcsicmp(std::filesystem::u8path(name).filename().c_str(), exe.c_str()) == 0; }))
 		return true;
 
-	reshade::log::message(reshade::log::level::info, "No add-on loads in '%s': [ADDON] GameExes does not name it.", exe.u8string().c_str());
+	reshade::log::message(reshade::log::level::always, "No add-on loads in '%s': [ADDON] GameExes does not name it.", exe.u8string().c_str());
 	return false;
 }
 

@@ -40,6 +40,9 @@ namespace reshade::ultra
 	// home is found) and never again, so one value holds for the whole run. A file that is missing or does not read is off
 	[[ nodiscard ]] bool isDevelopmentOn ();
 
+	// Developer mode's diagnostics in this game: development/diagnosticsEnabled of the add-on's settings in the home, the user's file before the defaults
+	[[ nodiscard ]] bool isDiagnosticsOn ();
+
 	// The ultraGame checkout the environment variable ULTRAGAME_SOURCE names, with Developer mode on; empty otherwise: it holds Data\curation and build.sh,
 	// else the variable is ignored and the reason logged (once, so the first call is made with the log open). With one, the theme is
 	// read from the checkout

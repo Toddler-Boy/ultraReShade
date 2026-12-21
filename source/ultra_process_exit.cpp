@@ -83,7 +83,7 @@ namespace
 
 		reason = why;
 		exitStatus = status;
-		reshade::log::message ( reshade::log::level::info, "The process ends (%s, status 0x%08lX): the add-ons hear it now.", nameOf ( why ), static_cast<unsigned long> ( status ) );
+		reshade::log::message ( reshade::log::level::always, "The process ends (%s, status 0x%08lX): the add-ons hear it now.", nameOf ( why ), static_cast<unsigned long> ( status ) );
 		SetEvent ( begun );
 
 		const auto	start = std::chrono::steady_clock::now ();
@@ -109,7 +109,7 @@ namespace
 		if ( ! reshade::ultra::beginProcessExit () )
 			return;
 
-		reshade::log::message ( reshade::log::level::info, "The process ends (%s) with status 0x%08lX, a crash: the add-ons get no exit event.", nameOf ( why ), static_cast<unsigned long> ( status ) );
+		reshade::log::message ( reshade::log::level::error, "The process ends (%s) with status 0x%08lX, a crash: the add-ons get no exit event.", nameOf ( why ), static_cast<unsigned long> ( status ) );
 		ultralog::noteCrash ();
 	}
 

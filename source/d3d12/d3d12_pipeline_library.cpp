@@ -136,7 +136,7 @@ ULONG   STDMETHODCALLTYPE D3D12PipelineLibrary::Release()
 
 	const ULONG ref_orig = orig->Release();
 	if (ref_orig != 0) // Verify internal reference count
-		reshade::log::message(reshade::log::level::warning, "Reference count for ID3D12PipelineLibrary%u object %p (%p) is inconsistent (%lu).", interface_version, this, orig, ref_orig);
+		reshade::log::message(reshade::log::level::info, "Reference count for ID3D12PipelineLibrary%u object %p (%p) is inconsistent (%lu).", interface_version, this, orig, ref_orig);
 	return 0;
 }
 

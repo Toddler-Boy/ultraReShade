@@ -146,7 +146,7 @@ ULONG   STDMETHODCALLTYPE D3D10Device::Release()
 
 	const ULONG ref_orig = orig->Release();
 	if (ref_orig != 0) // Verify internal reference count
-		reshade::log::message(reshade::log::level::warning, "Reference count for ID3D10Device1 object %p (%p) is inconsistent (%lu).", static_cast<ID3D10Device *>(this), orig, ref_orig);
+		reshade::log::message(reshade::log::level::info, "Reference count for ID3D10Device1 object %p (%p) is inconsistent (%lu).", static_cast<ID3D10Device *>(this), orig, ref_orig);
 	else
 		operator delete(this, sizeof(D3D10Device));
 	return 0;
