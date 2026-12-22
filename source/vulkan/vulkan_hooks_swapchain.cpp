@@ -12,6 +12,8 @@
 #include "addon_manager.hpp"
 #include "runtime_manager.hpp"
 #include "lockfree_linear_map.hpp"
+#include "ultra_swapchain_ids.hpp"
+#include "ultra_vulkan_offscreen_swapchain.hpp"
 #include <algorithm> // std::fill_n, std::sort, std::unique
 
 #define vk device_impl->_dispatch_table
@@ -75,7 +77,28 @@ static std::string color_space_to_string(VkColorSpaceKHR color_space)
 	}
 }
 
-static void dump_and_modify_swapchain_desc(VkSwapchainCreateInfoKHR &create_info, [[maybe_unused]] HWND window = nullptr)
+// ReShade's object of a swap chain; an offscreen one is none the driver keeps private data for
+static reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *swapchain_from_handle(reshade::vulkan::device_impl *device_impl, VkSwapchainKHR swapchain)
+{
+	return reshade::ultra::vkoffscreen::isOffscreen(swapchain) ?
+		reshade::ultra::vkoffscreen::implOf(swapchain) :
+		device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(swapchain);
+}
+static void register_swapchain(reshade::vulkan::device_impl *device_impl, VkSwapchainKHR swapchain, reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *swapchain_impl)
+{
+	if (reshade::ultra::vkoffscreen::isOffscreen(swapchain))
+	{
+		reshade::ultra::vkoffscreen::setImpl(swapchain, swapchain_impl);
+		return;
+	}
+
+	device_impl->register_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR>(swapchain, swapchain_impl);
+	if (swapchain_impl != nullptr) // The object may come from an offscreen swap chain before it
+		swapchain_impl->set_private_data(reinterpret_cast<const uint8_t *>(&reshade::ultra::OffscreenVulkanSwapChain), 0);
+}
+
+// Returns whether an add-on asked for an offscreen swap chain
+static bool dump_and_modify_swapchain_desc(VkSwapchainCreateInfoKHR &create_info, [[maybe_unused]] HWND window = nullptr)
 {
 	reshade::log::message(reshade::log::level::info, "> Dumping swap chain description:");
 	reshade::log::message(reshade::log::level::info, "  +-----------------------------------------+-----------------------------------------+");
@@ -158,7 +181,11 @@ static void dump_and_modify_swapchain_desc(VkSwapchainCreateInfoKHR &create_info
 			}
 		}
 #endif
+
+		return desc.offscreen;
 	}
+
+	return false;
 }
 
 VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSwapchainKHR *pSwapchain)
@@ -175,7 +202,7 @@ VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreat
 	// Look up window handle from surface
 	HWND const hwnd = g_vulkan_surfaces.at(create_info.surface);
 
-	dump_and_modify_swapchain_desc(create_info, hwnd);
+	const bool offscreen = dump_and_modify_swapchain_desc(create_info, hwnd);
 
 	std::vector<VkFormat> format_list;
 	VkImageFormatListCreateInfo format_list_info { VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, create_info.pNext };
@@ -242,7 +269,10 @@ VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreat
 	reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *swapchain_impl = nullptr;
 	if (create_info.oldSwapchain != VK_NULL_HANDLE)
 	{
-		swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR>(create_info.oldSwapchain);
+		swapchain_impl = swapchain_from_handle(device_impl, create_info.oldSwapchain);
+	}
+	if (swapchain_impl != nullptr)
+	{
 
 		// Reuse the existing effect runtime if this swap chain was not created from scratch, but reset it before initializing again below
 		reshade::reset_effect_runtime(swapchain_impl);
@@ -257,14 +287,18 @@ VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreat
 		}
 
 		// Unregister object from old swap chain so that a call to 'vkDestroySwapchainKHR' won't reset the effect runtime again
-		device_impl->unregister_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, false>(swapchain_impl->_orig);
+		register_swapchain(device_impl, swapchain_impl->_orig, nullptr);
+
+		// The driver knows nothing of an offscreen one
+		if (reshade::ultra::vkoffscreen::isOffscreen(create_info.oldSwapchain))
+			create_info.oldSwapchain = VK_NULL_HANDLE;
 	}
 
 #ifdef _WIN32
 	assert(!g_in_dxgi_runtime);
 	g_in_dxgi_runtime = true;
 #endif
-	const VkResult result = trampoline(device, &create_info, pAllocator, pSwapchain);
+	const VkResult result = offscreen ? reshade::ultra::vkoffscreen::create(device_impl, create_info, *pSwapchain) : trampoline(device, &create_info, pAllocator, pSwapchain);
 #ifdef _WIN32
 	g_in_dxgi_runtime = false;
 #endif
@@ -299,13 +333,21 @@ VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreat
 		swapchain_impl->_hwnd = hwnd;
 	}
 
-	device_impl->register_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR>(swapchain_impl->_orig, swapchain_impl);
+	register_swapchain(device_impl, swapchain_impl->_orig, swapchain_impl);
 
 	// Get back buffer images of the new swap chain
 	uint32_t num_images = 0;
-	vk.GetSwapchainImagesKHR(device, swapchain_impl->_orig, &num_images, nullptr);
-	swapchain_impl->_back_buffers.resize(num_images);
-	vk.GetSwapchainImagesKHR(device, swapchain_impl->_orig, &num_images, swapchain_impl->_back_buffers.data());
+	if (offscreen)
+	{
+		swapchain_impl->_back_buffers = reshade::ultra::vkoffscreen::images(swapchain_impl->_orig);
+		num_images = static_cast<uint32_t>(swapchain_impl->_back_buffers.size());
+	}
+	else
+	{
+		vk.GetSwapchainImagesKHR(device, swapchain_impl->_orig, &num_images, nullptr);
+		swapchain_impl->_back_buffers.resize(num_images);
+		vk.GetSwapchainImagesKHR(device, swapchain_impl->_orig, &num_images, swapchain_impl->_back_buffers.data());
+	}
 
 	// Register swap chain images
 	for (uint32_t i = 0; i < num_images; ++i)
@@ -369,7 +411,7 @@ void     VKAPI_CALL vkDestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapch
 	reshade::vulkan::device_impl *const device_impl = g_vulkan_devices.at(dispatch_key_from_handle(device));
 	RESHADE_VULKAN_GET_DEVICE_DISPATCH_PTR(DestroySwapchainKHR, device_impl);
 
-	reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(swapchain);
+	reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = swapchain_from_handle(device_impl, swapchain);
 	if (swapchain_impl != nullptr)
 	{
 		reshade::reset_effect_runtime(swapchain_impl);
@@ -386,11 +428,14 @@ void     VKAPI_CALL vkDestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapch
 		reshade::destroy_effect_runtime(swapchain_impl);
 	}
 
-	device_impl->unregister_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, false>(swapchain);
+	register_swapchain(device_impl, swapchain, nullptr);
 
 	delete swapchain_impl;
 
-	trampoline(device, swapchain, pAllocator);
+	if (reshade::ultra::vkoffscreen::isOffscreen(swapchain))
+		reshade::ultra::vkoffscreen::destroy(swapchain);
+	else
+		trampoline(device, swapchain, pAllocator);
 }
 
 VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPresentInfo)
@@ -410,7 +455,7 @@ VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPr
 
 	for (uint32_t i = 0; i < pPresentInfo->swapchainCount; ++i)
 	{
-		reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(pPresentInfo->pSwapchains[i]);
+		reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = swapchain_from_handle(device_impl, pPresentInfo->pSwapchains[i]);
 		if (swapchain_impl == nullptr)
 			continue;
 
@@ -544,7 +589,9 @@ VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPr
 	assert(!g_in_dxgi_runtime);
 	g_in_dxgi_runtime = true;
 #endif
-	const VkResult result = trampoline(queue, &present_info);
+	// A game has one swap chain in a present: an offscreen one means the present is all ours
+	const bool offscreen = present_info.swapchainCount != 0 && reshade::ultra::vkoffscreen::isOffscreen(present_info.pSwapchains[0]);
+	const VkResult result = offscreen ? reshade::ultra::vkoffscreen::submitPresent(device_impl, queue, present_info) : trampoline(queue, &present_info);
 #ifdef _WIN32
 	g_in_dxgi_runtime = false;
 #endif
@@ -553,13 +600,16 @@ VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPr
 	{
 		for (uint32_t i = 0; i < pPresentInfo->swapchainCount; ++i)
 		{
-			reshade::vulkan::swapchain_impl *const swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(pPresentInfo->pSwapchains[i]);
+			reshade::vulkan::swapchain_impl *const swapchain_impl = swapchain_from_handle(device_impl, pPresentInfo->pSwapchains[i]);
 			if (swapchain_impl == nullptr)
 				continue;
 
 			reshade::invoke_addon_event<reshade::addon_event::finish_present>(queue_impl, swapchain_impl);
 		}
 	}
+
+	if (offscreen)
+		reshade::ultra::vkoffscreen::finishPresent(present_info);
 
 	if (present_from_secondary_queue)
 		device_impl->_primary_graphics_queue->_mutex.unlock();
@@ -574,21 +624,21 @@ VkResult VKAPI_CALL vkAcquireFullScreenExclusiveModeEXT(VkDevice device, VkSwapc
 	reshade::vulkan::device_impl *const device_impl = g_vulkan_devices.at(dispatch_key_from_handle(device));
 	RESHADE_VULKAN_GET_DEVICE_DISPATCH_PTR(AcquireFullScreenExclusiveModeEXT, device_impl);
 
-	if (reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(swapchain))
+	if (reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = swapchain_from_handle(device_impl, swapchain))
 		if (reshade::invoke_addon_event<reshade::addon_event::set_fullscreen_state>(swapchain_impl, true, swapchain_impl->hmonitor))
 			return VK_SUCCESS;
 
-	return trampoline(device, swapchain);
+	return reshade::ultra::vkoffscreen::isOffscreen(swapchain) ? VK_SUCCESS : trampoline(device, swapchain);
 }
 VkResult VKAPI_CALL vkReleaseFullScreenExclusiveModeEXT(VkDevice device, VkSwapchainKHR swapchain)
 {
 	reshade::vulkan::device_impl *const device_impl = g_vulkan_devices.at(dispatch_key_from_handle(device));
 	RESHADE_VULKAN_GET_DEVICE_DISPATCH_PTR(ReleaseFullScreenExclusiveModeEXT, device_impl);
 
-	if (reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = device_impl->get_private_data_for_object<VK_OBJECT_TYPE_SWAPCHAIN_KHR, true>(swapchain))
+	if (reshade::vulkan::object_data<VK_OBJECT_TYPE_SWAPCHAIN_KHR> *const swapchain_impl = swapchain_from_handle(device_impl, swapchain))
 		if (reshade::invoke_addon_event<reshade::addon_event::set_fullscreen_state>(swapchain_impl, false, swapchain_impl->hmonitor))
 			return VK_SUCCESS;
 
-	return trampoline(device, swapchain);
+	return reshade::ultra::vkoffscreen::isOffscreen(swapchain) ? VK_SUCCESS : trampoline(device, swapchain);
 }
 #endif

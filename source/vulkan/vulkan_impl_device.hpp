@@ -13,6 +13,7 @@
 #pragma warning(pop)
 #include "reshade_api_object_impl.hpp"
 #include <mutex>
+#include <mutex>
 #include <shared_mutex>
 #include <vector>
 #include <unordered_map>
@@ -112,6 +113,8 @@ namespace reshade::vulkan
 		bool get_pipeline_shader_group_handles(api::pipeline pipeline, uint32_t first, uint32_t count, void *out_handles) final;
 
 		command_list_immediate_impl *get_immediate_command_list();
+		// Held while recording into that list: a present on another thread may be in the middle of its own commands there
+		std::unique_lock<std::recursive_mutex> lock_immediate_command_list(const command_list_immediate_impl *cmd_list) const;
 
 		template <VkObjectType type>
 		object_data<type> *register_object(typename object_data<type>::Handle object, object_data<type> &&initial_data = object_data<type>())

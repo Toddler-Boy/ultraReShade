@@ -687,6 +687,7 @@ bool reshade::vulkan::device_impl::create_resource(const api::resource_desc &des
 					// Transition resource into the initial state using the first available immediate command list
 					if (const auto immediate_command_list = get_immediate_command_list())
 					{
+						const auto lock = lock_immediate_command_list(immediate_command_list);
 						if (initial_data != nullptr)
 						{
 							const api::resource_usage states_upload[2] = { api::resource_usage::undefined, api::resource_usage::copy_dest };
@@ -1120,6 +1121,7 @@ void reshade::vulkan::device_impl::update_buffer_region(const void *data, api::r
 	if (immediate_command_list == nullptr)
 		return;
 
+	const auto lock = lock_immediate_command_list(immediate_command_list);
 	immediate_command_list->update_buffer_region(data, dst, dst_offset, size);
 
 	immediate_command_list->flush(nullptr);
@@ -1195,6 +1197,7 @@ void reshade::vulkan::device_impl::update_texture_region(const api::subresource_
 		unmap_buffer_region(intermediate);
 
 		// Copy data from upload buffer into target texture using the first available immediate command list
+		const auto lock = lock_immediate_command_list(immediate_command_list);
 		immediate_command_list->copy_buffer_to_texture(intermediate, 0, 0, 0, dst, dst_subresource, dst_box);
 
 		// Wait for command to finish executing before destroying the upload buffer
@@ -2813,6 +2816,7 @@ bool reshade::vulkan::device_impl::create_query_heap(api::query_type type, uint3
 #endif
 		if (const auto immediate_command_list = get_immediate_command_list())
 		{
+			const auto lock = lock_immediate_command_list(immediate_command_list);
 			immediate_command_list->_has_commands = true;
 
 			vk.CmdResetQueryPool(immediate_command_list->_orig, pool, 0, count);
@@ -3087,4 +3091,12 @@ reshade::vulkan::command_list_immediate_impl *reshade::vulkan::device_impl::get_
 		if (const auto immediate_command_list = static_cast<command_list_immediate_impl *>(queue->get_immediate_command_list()))
 			return immediate_command_list;
 	return nullptr;
+}
+
+std::unique_lock<std::recursive_mutex> reshade::vulkan::device_impl::lock_immediate_command_list(const command_list_immediate_impl *cmd_list) const
+{
+	for (command_queue_impl *const queue : _queues)
+		if (queue->get_immediate_command_list() == cmd_list)
+			return std::unique_lock<std::recursive_mutex>(queue->_mutex);
+	return {};
 }

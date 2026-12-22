@@ -20,6 +20,7 @@ RESHADE_API_LIBRARY_DECL bool ReShadeWatchFile ( void* module, const char* path,
 RESHADE_API_LIBRARY_DECL void ReShadeUnwatchFile ( void* module, const char* path, const char* pattern );
 RESHADE_API_LIBRARY_DECL void ReShadeFlushLog ();
 RESHADE_API_LIBRARY_DECL void ReShadeSetLogoAlert ( bool on );
+RESHADE_API_LIBRARY_DECL void ReShadeLockQueue ( reshade::api::command_queue* queue, bool on );
 RESHADE_API_LIBRARY_DECL bool ReShadeRunExclusive ( void* module, void ( *callback ) ( void* context ), void* context );
 RESHADE_API_LIBRARY_DECL bool ReShadeReloadAddon ( void* module );
 RESHADE_API_LIBRARY_DECL void ReShadeGetBuild ( const char** number, const char** built );
@@ -93,6 +94,19 @@ namespace reshade
 		static const auto	func = reinterpret_cast<void ( * ) ( bool )> ( GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeSetLogoAlert" ) );
 		if ( func != nullptr )
 			func ( on );
+#endif
+	}
+
+	// A Vulkan queue and its immediate command list for this thread alone until it is unlocked, once per lock: an add-on that uses them outside
+	// an event holds it meanwhile. Nothing on the other APIs
+	inline void lock_queue ( api::command_queue* queue, bool on )
+	{
+#if defined(RESHADE_API_LIBRARY)
+		ReShadeLockQueue ( queue, on );
+#else
+		static const auto	func = reinterpret_cast<void ( * ) ( api::command_queue*, bool )> ( GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeLockQueue" ) );
+		if ( func != nullptr )
+			func ( queue, on );
 #endif
 	}
 

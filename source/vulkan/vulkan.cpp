@@ -7,6 +7,7 @@
 #include "vulkan_impl_device.hpp"
 #include "hook_manager.hpp"
 #include "ultra_d3d9_dxvk.hpp"
+#include "ultra_vulkan_offscreen_swapchain.hpp"
 #include "lockfree_linear_map.hpp"
 #include <cstring> // std::strcmp
 
@@ -259,7 +260,7 @@ PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *p
 	if (reshade::ultra::isVulkanHookedAtExports())
 	{
 		static const auto next = reshade::hooks::call(vkGetDeviceProcAddr);
-		return next != nullptr ? next(device, pName) : nullptr;
+		return next != nullptr ? reshade::ultra::vkoffscreen::hookOf(pName, next(device, pName)) : nullptr;
 	}
 
 	if (device == VK_NULL_HANDLE)
@@ -267,7 +268,7 @@ PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *p
 
 	const auto trampoline = g_vulkan_devices.at(dispatch_key_from_handle(device))->_dispatch_table.GetDeviceProcAddr;
 #endif
-	return trampoline(device, pName);
+	return reshade::ultra::vkoffscreen::hookOf(pName, trampoline(device, pName));
 }
 
 PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *pName)

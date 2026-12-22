@@ -6,6 +6,7 @@
 #include "vulkan_impl_device.hpp"
 #include "vulkan_impl_command_queue.hpp"
 #include "dll_log.hpp"
+#include "reshade_ultra.hpp"
 #include <algorithm> // std::find
 
 #define vk _device->_dispatch_table
@@ -79,6 +80,8 @@ reshade::api::command_queue_type reshade::vulkan::command_queue_impl::get_type()
 
 void reshade::vulkan::command_queue_impl::wait_idle() const
 {
+	const std::unique_lock<std::recursive_mutex> lock(_mutex);
+
 	flush_immediate_command_list();
 
 	vk.QueueWaitIdle(_orig);
@@ -92,6 +95,8 @@ void reshade::vulkan::command_queue_impl::flush_immediate_command_list() const
 }
 void reshade::vulkan::command_queue_impl::flush_immediate_command_list(VkSubmitInfo *wait_semaphore_info) const
 {
+	const std::unique_lock<std::recursive_mutex> lock(_mutex);
+
 	if (_immediate_cmd_list != nullptr)
 		_immediate_cmd_list->flush(wait_semaphore_info);
 }
@@ -153,6 +158,8 @@ void reshade::vulkan::command_queue_impl::insert_debug_marker(const char *label,
 
 bool reshade::vulkan::command_queue_impl::wait(api::fence fence, uint64_t value)
 {
+	const std::unique_lock<std::recursive_mutex> lock(_mutex);
+
 	const VkSemaphore wait_semaphore = (VkSemaphore)fence.handle;
 
 	const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -170,6 +177,8 @@ bool reshade::vulkan::command_queue_impl::wait(api::fence fence, uint64_t value)
 }
 bool reshade::vulkan::command_queue_impl::signal(api::fence fence, uint64_t value)
 {
+	const std::unique_lock<std::recursive_mutex> lock(_mutex);
+
 	flush_immediate_command_list();
 
 	const VkSemaphore signal_semaphore = (VkSemaphore)fence.handle;
@@ -216,4 +225,16 @@ uint64_t reshade::vulkan::command_queue_impl::get_timestamp_frequency() const
 	vk.GetPhysicalDeviceProperties2(_device->_physical_device, &device_props);
 
 	return static_cast<uint64_t>(1000000000ull / device_props.properties.limits.timestampPeriod);
+}
+
+void ReShadeLockQueue(reshade::api::command_queue *queue, bool on)
+{
+	if (queue == nullptr || queue->get_device()->get_api() != reshade::api::device_api::vulkan)
+		return;
+
+	auto &mutex = static_cast<reshade::vulkan::command_queue_impl *>(queue)->_mutex;
+	if (on)
+		mutex.lock();
+	else
+		mutex.unlock();
 }

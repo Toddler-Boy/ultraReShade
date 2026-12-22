@@ -446,6 +446,8 @@ set(RESHADE_SOURCE_DIRECTX
   source/dxgi/dxgi_swapchain.hpp
   source/ultra_offscreen_swapchain.cpp
   source/ultra_offscreen_swapchain.hpp
+  source/ultra_vulkan_offscreen_swapchain.cpp
+  source/ultra_vulkan_offscreen_swapchain.hpp
 )
 if(NOT ULTRARESHADE_D3D9)
   list(FILTER RESHADE_SOURCE_DIRECTX EXCLUDE REGEX "^source/d3d9/")
