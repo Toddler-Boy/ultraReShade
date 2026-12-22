@@ -93,6 +93,32 @@ static bool is_known_window(HWND hwnd)
 		[hwnd](const reshade::runtime *runtime) { return runtime->get_hwnd() == hwnd; });
 }
 
+// The game counts as focused when the foreground window belongs to the process that owns its render window.
+[[nodiscard]] static bool is_game_focused(HWND game_hwnd)
+{
+	DWORD game_process = 0, foreground_process = 0;
+	GetWindowThreadProcessId(game_hwnd, &game_process);
+	GetWindowThreadProcessId(GetForegroundWindow(), &foreground_process);
+	return game_process != 0 && game_process == foreground_process;
+}
+
+// Releases always pass, so that no key or button stays down when focus moves away while it is held.
+[[nodiscard]] static bool is_release_message(UINT message)
+{
+	switch (message)
+	{
+	case WM_KEYUP:
+	case WM_SYSKEYUP:
+	case WM_LBUTTONUP:
+	case WM_RBUTTONUP:
+	case WM_MBUTTONUP:
+	case WM_XBUTTONUP:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static bool handle_window_message(MSG details)
 {
 	if (details.hwnd == nullptr)
@@ -147,6 +173,10 @@ static bool handle_window_message(MSG details)
 	if (runtime == nullptr)
 		return false;
 
+	const bool is_focused = is_game_focused(static_cast<HWND>(runtime->get_hwnd()));
+	if (!is_focused && details.message != WM_INPUT && !is_release_message(details.message))
+		return false;
+
 	// Calculate window client mouse position
 	ScreenToClient(static_cast<HWND>(runtime->get_hwnd()), &details.pt);
 
@@ -171,6 +201,9 @@ static bool handle_window_message(MSG details)
 			if (const auto raw_input_window = s_raw_input_windows.find(details.hwnd);
 				raw_input_window == s_raw_input_windows.end() || ((raw_input_window->second & 0x2) == 0 && GET_RAWINPUT_CODE_WPARAM(details.wParam) != RIM_INPUTSINK))
 				break; // Input is already handled (since legacy mouse messages are enabled), so nothing to do here
+
+			if (!is_focused)
+				raw_data.data.mouse.usButtonFlags &= RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_UP | RI_MOUSE_MIDDLE_BUTTON_UP | RI_MOUSE_BUTTON_4_UP | RI_MOUSE_BUTTON_5_UP;
 
 			if (raw_data.data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN)
 				runtime->set_mouse_button_down(0);
@@ -214,11 +247,13 @@ static bool handle_window_message(MSG details)
 			// Filter out prefix messages without a key code
 			if (raw_data.data.keyboard.VKey < 0xFF)
 			{
-				if ((raw_data.data.keyboard.Flags & RI_KEY_BREAK) == 0)
-					runtime->set_key_down(raw_data.data.keyboard.VKey, details.time);
-				else
+				if ((raw_data.data.keyboard.Flags & RI_KEY_BREAK) != 0)
 					runtime->set_key_up(raw_data.data.keyboard.VKey, details.time);
+				else if (is_focused)
+					runtime->set_key_down(raw_data.data.keyboard.VKey, details.time);
 			}
+			if (!is_focused)
+				break;
 
 			// No 'WM_CHAR' messages are sent if legacy keyboard messages are disabled, so need to generate text input manually here
 			// Cannot use the ToUnicode function always as it seems to reset dead key state and thus calling it can break subsequent application input, should be fine here though since the application is already explicitly using raw input
@@ -309,7 +344,8 @@ void reshade::runtime::next_input_frame()
 
 	// Update print screen state (there is no key down message, but the key up one is received via the message queue)
 	if ((_keys[VK_SNAPSHOT] & 0x80) == 0 &&
-		(GetAsyncKeyState_trampoline(VK_SNAPSHOT) & 0x8000) != 0)
+		(GetAsyncKeyState_trampoline(VK_SNAPSHOT) & 0x8000) != 0 &&
+		is_game_focused(static_cast<HWND>(get_hwnd())))
 		(_keys[VK_SNAPSHOT] = 0x98),
 		(_keys_time[VK_SNAPSHOT] = time);
 
