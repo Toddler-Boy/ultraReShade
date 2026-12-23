@@ -20,6 +20,8 @@ namespace reshade::host
 		constexpr uint32_t	rgba8 = 1;
 		// RGB10A2 unorm
 		constexpr uint32_t	rgb10a2 = 2;
+		// RGBA16 unorm
+		constexpr uint32_t	rgba16 = 4;
 	}
 
 	namespace name

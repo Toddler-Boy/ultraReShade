@@ -17,6 +17,7 @@
 
 #include "dll_log.hpp"
 #include "d3d11/ultra_d3d11_float_clone.hpp"
+#include "d3d9/ultra_d3d9_float_clone.hpp"
 #include "runtime.hpp"
 #include "ultra_float_clone.hpp"
 #include "ultra_host_api.hpp"
@@ -209,7 +210,10 @@ namespace
 	{
 		constexpr auto	at = [] ( std::string_view name ) consteval { return cellOf ( floatPausedFields, name ); };
 
-		reshade::ultra::d3d11::floatClone::setPaused ( c[ at ( cells::float_paused::paused ) ].u32 != 0 );
+		const auto		isPaused = c[ at ( cells::float_paused::paused ) ].u32 != 0;
+
+		reshade::ultra::d3d11::floatClone::setPaused ( isPaused );
+		reshade::ultra::d3d9::floatClone::setPaused ( isPaused );
 		return 1;
 	}
 

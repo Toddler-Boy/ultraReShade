@@ -265,6 +265,7 @@ set(RESHADE_SOURCE
   source/ultra_constant_buffers.cpp
   source/ultra_d3d9_dxvk.cpp
   source/ultra_d3d9_dxvk.hpp
+  source/ultra_dxvk_classes.cpp
   source/ultra_effect_cache.cpp
   source/ultra_effect_cache.hpp
   source/ultra_effect_reload.cpp
@@ -434,6 +435,11 @@ set(RESHADE_SOURCE_DIRECTX
   source/d3d9/d3d9_resource_call_vtable.inl
   source/d3d9/d3d9_swapchain.cpp
   source/d3d9/d3d9_swapchain.hpp
+  source/d3d9/ultra_d3d9_calls.hpp
+  source/d3d9/ultra_d3d9_float_clone.cpp
+  source/d3d9/ultra_d3d9_float_clone.hpp
+  source/d3d9/ultra_d3d9_layer.cpp
+  source/d3d9/ultra_d3d9_layer.hpp
   source/ddraw/ddraw.cpp
   source/dxgi/dxgi.cpp
   source/dxgi/dxgi_adapter.cpp

@@ -280,7 +280,9 @@ PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const c
 #if VK_VERSION_1_0
 	RESHADE_VULKAN_HOOK_PROC(CreateInstance);
 	RESHADE_VULKAN_HOOK_PROC(DestroyInstance);
-	RESHADE_VULKAN_HOOK_PROC(CreateDevice);
+	// Hooked at the export, the loader's own is the hooked one, with the add-on's hook on it
+	if (!reshade::ultra::isVulkanHookedAtExports())
+		RESHADE_VULKAN_HOOK_PROC(CreateDevice);
 	RESHADE_VULKAN_HOOK_PROC(DestroyDevice);
 #endif
 

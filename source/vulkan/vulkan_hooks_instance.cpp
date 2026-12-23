@@ -8,6 +8,7 @@
 #include "hook_manager.hpp"
 #include "addon_manager.hpp"
 #include "ultra_d3d9_dxvk.hpp"
+#include "d3d9/ultra_d3d9_layer.hpp"
 #include "lockfree_linear_map.hpp"
 #include "version.h"
 #include <vector>
@@ -87,6 +88,9 @@ VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo *pCreateInfo, co
 	VkApplicationInfo app_info { VK_STRUCTURE_TYPE_APPLICATION_INFO };
 	if (pCreateInfo->pApplicationInfo != nullptr)
 		app_info = *pCreateInfo->pApplicationInfo;
+
+	// Before a game module of the add-on puts its own functions above
+	reshade::ultra::d3d9::layer();
 
 	reshade::load_addons();
 

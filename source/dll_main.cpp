@@ -6,6 +6,7 @@
 #include "version.h"
 #include "dll_log.hpp"
 #include "ini_file.hpp"
+#include "ultra_d3d9_dxvk.hpp"
 #include "hook_manager.hpp"
 #include "addon_manager.hpp"
 #include "ultra_home.hpp"
@@ -213,7 +214,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID lpReserved)
 						reshade::hooks::register_module(L"sl.interposer.dll");
 					}
 
-					if (!streamline || config.get("INSTALL", "HookDirectX"))
+					// DXVK and the graphics driver use DXGI and Direct3D for themselves: the game's picture is DXVK's Vulkan
+					if (reshade::ultra::isDirect3D9OnDxvk())
+					{
+						reshade::hooks::register_module(get_system_path() / L"d3d9.dll");
+					}
+					else if (!streamline || config.get("INSTALL", "HookDirectX"))
 					{
 						reshade::hooks::register_module(get_system_path() / L"d2d1.dll");
 #if ULTRARESHADE_D3D9
@@ -231,7 +237,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID lpReserved)
 						reshade::hooks::register_module(get_system_path() / L"dxgi.dll");
 					}
 
-					if (!streamline || config.get("INSTALL", "HookOpenGL"))
+					if (!reshade::ultra::isDirect3D9OnDxvk() && (!streamline || config.get("INSTALL", "HookOpenGL")))
 					{
 						reshade::hooks::register_module(get_system_path() / L"opengl32.dll");
 					}

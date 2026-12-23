@@ -1903,7 +1903,18 @@ namespace reshade
 		/// A crash (an exit status with error severity) gets no call.
 		/// </remarks>
 		ultra_process_exit = 108,
-		max = 109 // Last value used internally by ReShade to determine number of events in this enum
+
+		/// <summary>
+		/// ultraReShade: a DirectX 9 game on DXVK made a pixel shader, or bound one, on the thread that did.
+		/// <para>Callback function signature: <c>bool (void *device, void *shader, uint32_t hash, bool is_bound)</c></para>
+		/// </summary>
+		/// <remarks>
+		/// device is an IDirect3DDevice9, shader an IDirect3DPixelShader9 of the game's, hash the CRC-32 (zlib) of its bytecode. When it is bound,
+		/// a callback may bind a shader of its own in its place, with its constants, and then returns <see langword="true"/>: the game still
+		/// reads back its own.
+		/// </remarks>
+		ultra_d3d9_pixel_shader = 109,
+		max = 110 // Last value used internally by ReShade to determine number of events in this enum
 	};
 
 	namespace api
@@ -2082,4 +2093,5 @@ namespace reshade
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::ultra_unmap_buffer_region_command, void, api::command_list *cmd_list, api::resource resource);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::ultra_begin_present, void, api::effect_runtime *runtime, api::command_list *cmd_list, api::resource_view rtv, api::resource_view rtv_srgb);
 	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::ultra_process_exit, void, api::process_exit reason);
+	RESHADE_DEFINE_ADDON_EVENT_TRAITS(addon_event::ultra_d3d9_pixel_shader, bool, void *device, void *shader, uint32_t hash, bool is_bound);
 }

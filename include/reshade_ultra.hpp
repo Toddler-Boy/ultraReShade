@@ -21,6 +21,7 @@ RESHADE_API_LIBRARY_DECL void ReShadeUnwatchFile ( void* module, const char* pat
 RESHADE_API_LIBRARY_DECL void ReShadeFlushLog ();
 RESHADE_API_LIBRARY_DECL void ReShadeSetLogoAlert ( bool on );
 RESHADE_API_LIBRARY_DECL void ReShadeLockQueue ( reshade::api::command_queue* queue, bool on );
+RESHADE_API_LIBRARY_DECL void** ReShadeFindDxvkClass ( const wchar_t* dll, const char* className );
 RESHADE_API_LIBRARY_DECL bool ReShadeRunExclusive ( void* module, void ( *callback ) ( void* context ), void* context );
 RESHADE_API_LIBRARY_DECL bool ReShadeReloadAddon ( void* module );
 RESHADE_API_LIBRARY_DECL void ReShadeGetBuild ( const char** number, const char** built );
@@ -107,6 +108,18 @@ namespace reshade
 		static const auto	func = reinterpret_cast<void ( * ) ( api::command_queue*, bool )> ( GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeLockQueue" ) );
 		if ( func != nullptr )
 			func ( queue, on );
+#endif
+	}
+
+	// The functions of a class in a loaded DXVK DLL, by the class's name as its type information holds it (N4dxvk11D3D10DeviceE); null when no
+	// loaded DLL of that file name has the class (Windows' own d3d9.dll). Reads the DLL's whole image: ask once
+	inline void** find_dxvk_class ( const wchar_t* dll, const char* className )
+	{
+#if defined(RESHADE_API_LIBRARY)
+		return ReShadeFindDxvkClass ( dll, className );
+#else
+		static const auto	func = reinterpret_cast<void** ( * ) ( const wchar_t*, const char* )> ( GetProcAddress ( internal::get_reshade_module_handle (), "ReShadeFindDxvkClass" ) );
+		return func != nullptr ? func ( dll, className ) : nullptr;
 #endif
 	}
 

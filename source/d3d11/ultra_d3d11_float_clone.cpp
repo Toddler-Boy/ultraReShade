@@ -181,6 +181,7 @@ namespace reshade::ultra::d3d11::floatClone
 				case DXGI_FORMAT_R8G8B8A8_UNORM:
 				case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:	return host::float_format::rgba8;
 				case DXGI_FORMAT_R10G10B10A2_UNORM:		return host::float_format::rgb10a2;
+				case DXGI_FORMAT_R16G16B16A16_UNORM:	return host::float_format::rgba16;
 				default:								return 0;
 			}
 		}
@@ -199,7 +200,8 @@ namespace reshade::ultra::d3d11::floatClone
 			{
 				case DXGI_FORMAT_R8G8B8A8_UNORM:
 				case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-				case DXGI_FORMAT_R10G10B10A2_UNORM:		return DXGI_FORMAT_R16G16B16A16_FLOAT;
+				case DXGI_FORMAT_R10G10B10A2_UNORM:
+				case DXGI_FORMAT_R16G16B16A16_UNORM:	return DXGI_FORMAT_R16G16B16A16_FLOAT;
 				case DXGI_FORMAT_R8G8B8A8_UINT:
 				case DXGI_FORMAT_R10G10B10A2_UINT:		return DXGI_FORMAT_R16G16B16A16_UINT;
 				case DXGI_FORMAT_R8G8B8A8_SNORM:		return DXGI_FORMAT_R16G16B16A16_SNORM;
@@ -214,7 +216,6 @@ namespace reshade::ultra::d3d11::floatClone
 			{
 				case DXGI_FORMAT_R16G16B16A16_TYPELESS:
 				case DXGI_FORMAT_R16G16B16A16_FLOAT:
-				case DXGI_FORMAT_R16G16B16A16_UNORM:
 				case DXGI_FORMAT_R16G16B16A16_UINT:
 				case DXGI_FORMAT_R16G16B16A16_SNORM:
 				case DXGI_FORMAT_R16G16B16A16_SINT:		return true;
@@ -240,6 +241,7 @@ namespace reshade::ultra::d3d11::floatClone
 				case DXGI_FORMAT_R11G11B10_FLOAT:		return "R11G11B10F";
 				case DXGI_FORMAT_R16G16B16A16_TYPELESS:	return "RGBA16 typeless";
 				case DXGI_FORMAT_R16G16B16A16_FLOAT:	return "RGBA16F";
+				case DXGI_FORMAT_R16G16B16A16_UNORM:	return "RGBA16";
 				default:								return "other format";
 			}
 		}
