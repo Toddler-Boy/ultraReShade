@@ -99,7 +99,7 @@ namespace
 		std::filesystem::path	file;
 		std::filesystem::path	loadedCopy;
 		HMODULE					module = nullptr;
-		FILETIME				loadedTime {};		// file's write time when the copy was made
+		FILETIME				loadedTime {};		// file's write time when the copy was made, none while a refused reload is due
 		bool					isChanged = false;	// the file watch reported a change since
 		std::chrono::steady_clock::time_point	retryAt {};	// it refused to reload: asked again from then on
 	};
@@ -452,6 +452,7 @@ namespace
 		{
 			reshade::log::message ( reshade::log::level::warning, "The add-on in '%s' can't reload now; asked again in a second.", addon.file.u8string ().c_str () );
 			addon.isChanged = true;
+			addon.loadedTime = {};
 			addon.retryAt = std::chrono::steady_clock::now () + refusedRetryInterval;
 			reshade::ultra::forgetExclusiveCalls ( addon.module );		// they belong to the set that did not come
 			return false;
@@ -539,7 +540,10 @@ namespace
 			// Those before one that stays stay too, and try again at the next check
 			if ( out != due.rend () )
 				for ( auto before = std::next ( out ); before != due.rend (); ++before )
+				{
 					watched[ *before ].isChanged = true;
+					watched[ *before ].loadedTime = {};
+				}
 
 			for ( auto in = out.base (); in != due.end (); ++in )
 				loadAgain ( watched[ *in ], objects, start );
